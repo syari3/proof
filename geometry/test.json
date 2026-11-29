@@ -1,0 +1,74 @@
+
+{
+  "version": 1,
+
+  "points": {
+    "O": {
+      "type": "fixed",
+      "x": 250,
+      "y": 200
+    },
+    "A": {
+      "type": "on_circle",
+      "circle": "circle_O",
+      "angle": 90
+    },
+    "B": {
+      "type": "on_circle",
+      "circle": "circle_O",
+      "angle": 210
+    },
+    "C": {
+      "type": "equal_angle_special_on_line",
+      "line": ["A", "B"],
+      "angle1": ["A", "B", "O"],
+      "angle2": ["A", "O", "X"]      
+    },
+    "D": {
+      "type": "equal_angle_special_on_circle",
+      "circle": "circle_O",
+      "angle1": ["A", "B", "O"],
+      "angle2": ["A", "O", "X"]     
+    },
+    "E": {
+      "type": "parallel_on_circle",
+      "circle": "circle_O",
+      "through": "F",
+      "parallel_to": ["A", "C"]
+    },
+    "F": {
+      "type": "on_circle",
+      "circle": "circle_O",
+      "angle": 300
+    }
+  },
+
+  "circles": {
+    "circle_O": {
+      "center": "O",
+      "radius": 160
+    }
+  },
+
+  "segments": [
+    ["A", "B"],
+    ["B", "O"],
+    ["O", "A"],
+    ["D", "O"],
+    ["E", "F"]
+  ],
+
+  "display": {
+    "pointLabels": true
+  },
+
+  "inference": {
+    "facts": [
+      {
+        "type": "point_between",
+        "point": "C",
+        "segment": ["A", "B"]
+      }
+    ]
+  }
+}
