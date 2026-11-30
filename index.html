@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>証明問題メーカー - 図形描画</title>
+
+  <style>
+    body {
+      font-family: sans-serif;
+      text-align: center;
+    }
+
+    svg {
+      border: 1px solid #ccc;
+      max-width: 100%;
+    }
+
+    #dynamicPointControls {
+      display: none;
+      width: min(500px, 90%);
+      margin: 20px auto;
+      padding: 12px;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+    }
+
+    #pointSlider {
+      width: 100%;
+      margin: 12px 0;
+    }
+
+    #pointValue {
+      font-weight: bold;
+    }
+
+
+    #inferenceResults {
+      width: min(600px, 90%);
+      margin: 20px auto;
+      padding: 12px;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      text-align: left;
+    }
+
+    #inferenceResults ul {
+      padding-left: 24px;
+    }
+
+    .inference-result {
+      margin: 12px 0;
+    }
+
+    .inference-reason {
+      color: #666;
+      font-size: 0.9em;
+    }
+
+
+    .inference-card {
+      display: block;
+      width: 100%;
+      padding: 14px 16px;
+      margin: 10px 0;
+      text-align: left;
+
+      background: linear-gradient(
+        135deg,
+        #ffffff,
+        #f3f8ff
+      );
+
+      border: 1px solid #d4e2f5;
+      border-radius: 12px;
+
+      cursor: pointer;
+      transition:
+        transform 0.15s ease,
+        box-shadow 0.15s ease,
+        border-color 0.15s ease;
+    }
+
+    .inference-card:hover {
+      transform: translateY(-2px);
+      border-color: #60a5fa;
+      box-shadow: 0 4px 12px rgba(59, 130, 246, 0.15);
+    }
+
+    .inference-card:active {
+      transform: scale(0.99);
+    }
+
+    .inference-card-conclusion {
+      font-size: 1.1em;
+      font-weight: bold;
+      color: #1e3a8a;
+    }
+
+    .inference-card-reason {
+      margin-top: 6px;
+      font-size: 0.9em;
+      color: #64748b;
+    }
+
+  </style>
+</head>
+
+<body>
+  <h1>証明問題メーカー</h1>
+
+  <label for="yearSelect">年度：</label>
+  <select id="yearSelect">
+    <option value="2017">2017年</option>
+    <option value="2018" selected>2018年</option>
+    <option value="2019">2019年</option>
+    <option value="2020">2020年</option>
+    <option value="2021">2021年</option>
+    <option value="2022">2022年</option>
+    <option value="2023">2023年</option>
+    <option value="2024">2024年</option>
+    <option value="2025">2025年</option>
+    <option value="2026">2026年</option>
+    <option value="test">test</option>
+  </select>
+
+  <!-- 動点操作パネル -->
+  <div id="dynamicPointControls">
+    <label for="pointSlider">
+      <strong>動点 P の位置</strong>
+    </label>
+
+    <input
+      type="range"
+      id="pointSlider"
+      min="1"
+      max="999"
+      step="1"
+      value="500"
+    >
+
+    <div>
+      移動割合：
+      <span id="pointValue">0.500</span>
+    </div>
+
+    <button id="fitConditionButton" type="button">
+      条件に合わせる
+    </button>
+  </div>
+
+  <svg
+    id="canvas"
+    viewBox="0 0 500 400"
+    width="500"
+    height="400"
+  ></svg>
+
+
+  <div id="inferenceControls">
+    <button id="startInferenceButton" type="button">
+      推論開始
+    </button>
+  </div>
+
+  <div id="inferenceResults">
+    <h2>推論結果</h2>
+    <p>まだ推論していません。</p>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
