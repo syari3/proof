@@ -1,0 +1,85 @@
+
+{
+    "version": 1,
+
+    "points": {
+        "O": {
+            "type": "fixed",
+            "x": 250,
+            "y": 200
+        },
+        "A": {
+            "type": "on_circle",
+            "circle": "circle_O",
+            "angle": 90
+        },
+        "B": {
+            "type": "on_circle",
+            "circle": "circle_O",
+            "angle": 223
+        },
+        "C": {
+            "type": "equal_distance_on_circle",
+            "circle": "circle_O",
+            "from": "A",
+            "equal_to": ["A", "B"],
+            "exclude_endpoint": "B"
+        },
+        "D": {
+            "type": "parallel_on_circle",
+            "circle": "circle_O",
+            "through": "B",
+            "parallel_to": ["A", "C"]
+        },
+        "E": {
+            "type": "intersection",
+            "line1": ["A", "B"],
+            "line2": ["C", "D"]
+        },
+        "P": {
+            "type": "dynamic_on_arc",
+            "circle": "circle_O",
+            "arc": ["A", "D"]
+        },
+        "F": {
+            "type": "intersection",
+            "line1": ["A", "B"],
+            "line2": ["P", "C"]
+        }
+    },
+
+    "circles": {
+        "circle_O": {
+            "center": "O",
+            "radius": 160
+        }
+    },
+
+    "segments": [
+        ["A", "B"],
+        ["B", "C"],
+        ["C", "A"],
+        ["B", "D"],
+        ["C", "D"],
+        ["P", "A"],
+        ["P", "D"],
+        ["P", "C"]
+    ],
+
+    "condition": {
+        "type": "equal_angle",
+        "angle1": ["P", "C", "A"],
+        "angle2": ["B", "C", "D"],
+        "solve_for": "P",
+        "solution": 0
+    },
+
+    "display": {
+        "pointLabels": true
+    },
+
+    "goal": {
+        "type": "congruent_triangle",
+        "triangles": [["A", "F", "C"], ["D", "B", "C"]]
+    }
+}

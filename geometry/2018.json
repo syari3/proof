@@ -1,0 +1,67 @@
+
+{
+  "version": 1,
+
+  "points": {
+    "O": {
+      "type": "fixed",
+      "x": 250,
+      "y": 200
+    },
+    "A": {
+      "type": "on_circle",
+      "circle": "circle_O",
+      "angle": 90
+    },
+    "B": {
+      "type": "on_circle",
+      "circle": "circle_O",
+      "angle": 230
+    },
+    "C": {
+      "type": "equal_distance_on_circle",
+      "circle": "circle_O",
+      "from": "A",
+      "equal_to": ["A", "B"],
+      "exclude_endpoint": "B"
+    },
+    "D": {
+        "type": "equal_distance_on_segment",
+        "line": ["A", "C"],
+        "from": "B",
+        "equal_to": ["B", "C"],
+        "exclude_endpoint": "C"
+    },
+    "E": {
+        "type": "line_circle_second_intersection",
+        "line": ["B", "D"],
+        "circle": "circle_O",
+        "known_point": "B"
+    }
+  },
+
+  "circles": {
+    "circle_O": {
+      "center": "O",
+      "radius": 160
+    }
+  },
+
+  "segments": [
+    ["A", "B"],
+    ["B", "C"],
+    ["C", "A"],
+    ["B", "E"],
+    ["C", "E"],
+    ["A", "E"]
+  ],
+
+  "display": {
+    "pointLabels": true
+  },
+
+  "goal": {
+    "type": "equal_length",
+    "segments": [["C", "B"], ["C", "E"]]
+  }
+}

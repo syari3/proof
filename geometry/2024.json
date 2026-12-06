@@ -1,0 +1,82 @@
+
+{
+    "version": 1,
+
+    "points": {
+        "O": {
+            "type": "fixed",
+            "x": 250,
+            "y": 200
+        },
+        "A": {
+            "type": "on_circle",
+            "circle": "circle_O",
+            "angle": 210
+        },
+        "B": {
+            "type": "on_circle",
+            "circle": "circle_O",
+            "angle": 300
+        },
+        "C": {
+            "type": "on_circle",
+            "circle": "circle_O",
+            "angle": 355
+        },
+        "D": {
+            "type": "equal_distance_on_segment",
+            "line": ["A", "C"],
+            "from": "A",
+            "equal_to": ["A", "B"],
+            "exclude_endpoint": "B"
+        },
+        "E": {
+            "type": "line_circle_second_intersection",
+            "line": ["B", "D"],
+            "circle": "circle_O",
+            "known_point": "B"
+        },
+        "P": {
+            "type": "dynamic_on_segment",
+            "segment": ["A", "E"]
+        },
+        "F": {
+            "type": "intersection",
+            "line1": ["C", "P"],
+            "line2": ["B", "E"]
+        }
+    },
+
+    "circles": {
+        "circle_O": {
+            "center": "O",
+            "radius": 160
+        }
+    },
+
+    "segments": [
+        ["A", "E"],
+        ["A", "B"],
+        ["B", "C"],
+        ["C", "A"],
+        ["B", "E"],
+        ["P", "C"]
+    ],
+
+    "condition": {
+        "type": "equal_angle",
+        "angle1": ["E", "F", "C"],
+        "angle2": ["A", "B", "C"],
+        "solve_for": "P",
+        "solution": 0
+    },
+
+    "display": {
+        "pointLabels": true
+    },
+
+    "goal": {
+        "type": "equal_length",
+        "segments": [["P", "A"], ["P", "C"]]
+    }
+}

@@ -1,0 +1,43 @@
+{
+  "version": 1,
+
+  "points": {
+    "O": {
+      "type": "fixed",
+      "x": 250,
+      "y": 200
+    },
+    "A": {
+      "type": "on_circle",
+      "circle": "circle_O",
+      "angle": 70
+    },
+    "B": {
+      "type": "on_circle",
+      "circle": "circle_O",
+      "angle": 180
+    },
+    "C": {
+      "type": "opposite_on_circle",
+      "circle": "circle_O",
+      "point": "B"
+    }
+  },
+
+  "circles": {
+    "circle_O": {
+      "center": "O",
+      "radius": 160
+    }
+  },
+
+  "segments": [
+    ["A", "B"],
+    ["B", "C"],
+    ["C", "A"]
+  ],
+
+  "display": {
+    "pointLabels": true
+  }
+}
