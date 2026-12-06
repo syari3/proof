@@ -1,0 +1,1167 @@
+import {
+  renderGeometry,
+  findDynamicParameter
+} from "./renderer.js";
+import { runInference } from "./inference.js";
+import { generateTargetDrivenProblem } from "./generator.js";
+import { formatProofText } from "./proofFormatter.js";
+
+
+
+const svg = document.getElementById("canvas");
+const yearSelect = document.getElementById("yearSelect");
+
+const dynamicPointControls = document.getElementById(
+  "dynamicPointControls"
+);
+const pointSlider = document.getElementById("pointSlider");
+const pointValue = document.getElementById("pointValue");
+
+const fitConditionButton = document.getElementById(
+  "fitConditionButton"
+);
+
+const startInferenceButton = document.getElementById(
+  "startInferenceButton"
+);
+
+const inferenceResults = document.getElementById(
+  "inferenceResults"
+);
+
+let currentGeometry = null;
+let activeHighlightSegments = null;
+let activeHighlightArcs = null;
+let activeHighlightAngles = null;
+let activeHighlightRightAngles = null;
+let activeHighlightParallelLines = null;
+let activeHighlightEqualSegments = null;
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+// SVGにハイライトを重ねる
+function highlightSegments(
+  segmentData,
+  points,
+  arcData = [],
+  angleData = [],
+  rightAngleData = [],
+  parallelLinesData = [],
+  equalSegmentData = []
+) {
+  const group = document.createElementNS(SVG_NS, "g");
+
+  group.setAttribute("id", "inferenceHighlight");
+  group.setAttribute("pointer-events", "none");
+
+  // 線分ハイライト
+  for (const data of segmentData ?? []) {
+    const [A, B] = data.points;
+
+    if (!points[A] || !points[B]) continue;
+
+    // テーマに応じた色の設定（デフォルトは青〜紫、secondaryは緑〜水色）
+    const isSecondary = data.theme === "secondary";
+    const baseColor = isSecondary ? "#14b8a6" : "#60a5fa";
+    const animValues = isSecondary
+      ? "#14b8a6;#2dd4bf;#38bdf8;#14b8a6"
+      : "#60a5fa;#818cf8;#a78bfa;#60a5fa";
+    const coreColor = isSecondary ? "#ccfbf1" : "#ddd6fe";
+
+    const line = document.createElementNS(SVG_NS, "line");
+
+    line.setAttribute("x1", points[A].x);
+    line.setAttribute("y1", points[A].y);
+    line.setAttribute("x2", points[B].x);
+    line.setAttribute("y2", points[B].y);
+    line.setAttribute("stroke-linecap", "round");
+    line.setAttribute("pointer-events", "none");
+    line.setAttribute("stroke-width", "3");
+    line.setAttribute("opacity", "0.95");
+
+    const mainAnim = document.createElementNS(
+      SVG_NS,
+      "animate"
+    );
+
+    mainAnim.setAttribute("attributeName", "stroke");
+    mainAnim.setAttribute("values", animValues);
+    mainAnim.setAttribute("dur", "3s");
+    mainAnim.setAttribute("repeatCount", "indefinite");
+
+    line.setAttribute("stroke", baseColor);
+    line.appendChild(mainAnim);
+
+    const core = line.cloneNode();
+    core.setAttribute("stroke", coreColor);
+    core.setAttribute("stroke-width", "1");
+    core.setAttribute("opacity", "0.1");
+
+    const coreAnim = document.createElementNS(
+      SVG_NS,
+      "animate"
+    );
+
+    coreAnim.setAttribute("attributeName", "opacity");
+    coreAnim.setAttribute(
+      "values",
+      "0.1;0.2;0.15;0.2;0.1"
+    );
+    coreAnim.setAttribute("dur", "2.2s");
+    coreAnim.setAttribute("repeatCount", "indefinite");
+
+    core.appendChild(coreAnim);
+
+    group.appendChild(line);
+    group.appendChild(core);
+  }
+
+  // 弧ハイライト
+  for (const arc of arcData ?? []) {
+    const [A, B] = arc.points;
+
+    const circleData = currentGeometry?.circles?.[arc.circle];
+    const center = circleData
+      ? points[circleData.center]
+      : null;
+
+    if (!points[A] || !points[B] || !center || !circleData) {
+      continue;
+    }
+
+    const radius = circleData.radius;
+
+    const angleA = Math.atan2(
+      points[A].y - center.y,
+      points[A].x - center.x
+    );
+
+    const angleB = Math.atan2(
+      points[B].y - center.y,
+      points[B].x - center.x
+    );
+
+    let delta = angleB - angleA;
+
+    while (delta <= -Math.PI) delta += 2 * Math.PI;
+    while (delta > Math.PI) delta -= 2 * Math.PI;
+
+    const endAngle = angleA + delta;
+
+    const start = {
+      x: center.x + radius * Math.cos(angleA),
+      y: center.y + radius * Math.sin(angleA)
+    };
+
+    const end = {
+      x: center.x + radius * Math.cos(endAngle),
+      y: center.y + radius * Math.sin(endAngle)
+    };
+
+    const sweepFlag = delta >= 0 ? 1 : 0;
+
+    const pathData =
+      `M ${start.x} ${start.y} ` +
+      `A ${radius} ${radius} 0 0 ${sweepFlag} ` +
+      `${end.x} ${end.y}`;
+
+    const isSecondary = arc.theme === "secondary";
+    const baseColor = isSecondary ? "#14b8a6" : "#60a5fa";
+    const animValues = isSecondary
+      ? "#14b8a6;#2dd4bf;#38bdf8;#14b8a6"
+      : "#60a5fa;#818cf8;#a78bfa;#60a5fa";
+    const coreColor = isSecondary ? "#ccfbf1" : "#ddd6fe";
+
+    const path = document.createElementNS(SVG_NS, "path");
+
+    path.setAttribute("d", pathData);
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", baseColor);
+    path.setAttribute("stroke-width", "4");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("opacity", "0.95");
+
+    const mainAnim = document.createElementNS(
+      SVG_NS,
+      "animate"
+    );
+
+    mainAnim.setAttribute("attributeName", "stroke");
+    mainAnim.setAttribute("values", animValues);
+    mainAnim.setAttribute("dur", "3s");
+    mainAnim.setAttribute("repeatCount", "indefinite");
+
+    path.appendChild(mainAnim);
+
+    const core = path.cloneNode();
+    core.setAttribute("stroke", coreColor);
+    core.setAttribute("stroke-width", "1.5");
+    core.setAttribute("opacity", "0.2");
+
+    const coreAnim = document.createElementNS(
+      SVG_NS,
+      "animate"
+    );
+
+    coreAnim.setAttribute("attributeName", "opacity");
+    coreAnim.setAttribute(
+      "values",
+      "0.1;0.3;0.15;0.3;0.1"
+    );
+    coreAnim.setAttribute("dur", "2.2s");
+    coreAnim.setAttribute("repeatCount", "indefinite");
+
+    core.appendChild(coreAnim);
+
+    group.appendChild(path);
+    group.appendChild(core);
+  }
+
+  // 角ハイライト：塗りつぶした扇形
+  for (const angleDataItem of angleData ?? []) {
+    const [A, B, C] = angleDataItem.points;
+
+    if (!points[A] || !points[B] || !points[C]) {
+      continue;
+    }
+
+    const vertex = points[B];
+    const radius = 20;
+
+    const angleA = Math.atan2(
+      points[A].y - vertex.y,
+      points[A].x - vertex.x
+    );
+
+    const angleC = Math.atan2(
+      points[C].y - vertex.y,
+      points[C].x - vertex.x
+    );
+
+    // 角の小さい方を表示
+    let delta = angleC - angleA;
+
+    while (delta <= -Math.PI) delta += 2 * Math.PI;
+    while (delta > Math.PI) delta -= 2 * Math.PI;
+
+    const start = {
+      x: vertex.x + radius * Math.cos(angleA),
+      y: vertex.y + radius * Math.sin(angleA)
+    };
+
+    const endAngle = angleA + delta;
+
+    const end = {
+      x: vertex.x + radius * Math.cos(endAngle),
+      y: vertex.y + radius * Math.sin(endAngle)
+    };
+
+    const sweep = delta >= 0 ? 1 : 0;
+
+    const pathData =
+      `M ${vertex.x} ${vertex.y} ` +
+      `L ${start.x} ${start.y} ` +
+      `A ${radius} ${radius} 0 0 ${sweep} ` +
+      `${end.x} ${end.y} Z`;
+
+        // テーマに応じた色の設定
+    const isSecondary = angleDataItem.theme === "secondary";
+    const baseColor = isSecondary ? "#14b8a6" : "#60a5fa";
+    const animValues = isSecondary
+      ? "#14b8a6;#2dd4bf;#38bdf8;#14b8a6"
+      : "#60a5fa;#818cf8;#a78bfa;#60a5fa";
+
+    const wedge = document.createElementNS(
+      SVG_NS,
+      "path"
+    );
+
+    wedge.setAttribute("d", pathData);
+    wedge.setAttribute("fill", baseColor);
+    wedge.setAttribute("fill-opacity", "0.35");
+    wedge.setAttribute("stroke", baseColor);
+    wedge.setAttribute("stroke-width", "2");
+    wedge.setAttribute("opacity", "0.95");
+
+    // 塗りの色をアニメーション
+    const fillAnim = document.createElementNS(
+      SVG_NS,
+      "animate"
+    );
+
+    fillAnim.setAttribute("attributeName", "fill");
+    fillAnim.setAttribute("values", animValues);
+    fillAnim.setAttribute("dur", "3s");
+    fillAnim.setAttribute("repeatCount", "indefinite");
+
+    wedge.appendChild(fillAnim);
+
+    // 枠線の色をアニメーション
+    const strokeAnim = document.createElementNS(
+      SVG_NS,
+      "animate"
+    );
+
+    strokeAnim.setAttribute("attributeName", "stroke");
+    strokeAnim.setAttribute("values", animValues);
+    strokeAnim.setAttribute("dur", "3s");
+    strokeAnim.setAttribute("repeatCount", "indefinite");
+
+    wedge.appendChild(strokeAnim);
+
+    group.appendChild(wedge);
+
+
+    // 変更後
+    // 角の弧の中央にマークを描画（showTickがfalseでない場合のみ）
+    if (angleDataItem.showTick !== false) {
+      const middleAngle = angleA + delta / 2;
+
+      const tickInnerRadius = radius - 5;
+      const tickOuterRadius = radius + 5;
+
+      const tick = document.createElementNS(
+        SVG_NS,
+        "line"
+      );
+
+      tick.setAttribute(
+        "x1",
+        vertex.x + tickInnerRadius * Math.cos(middleAngle)
+      );
+      tick.setAttribute(
+        "y1",
+        vertex.y + tickInnerRadius * Math.sin(middleAngle)
+      );
+      tick.setAttribute(
+        "x2",
+        vertex.x + tickOuterRadius * Math.cos(middleAngle)
+      );
+      tick.setAttribute(
+        "y2",
+        vertex.y + tickOuterRadius * Math.sin(middleAngle)
+      );
+
+      tick.setAttribute("stroke", "blue");
+      tick.setAttribute("stroke-width", "1.5");
+      tick.setAttribute("stroke-linecap", "round");
+      tick.setAttribute("pointer-events", "none");
+
+      group.appendChild(tick);
+    }
+  }
+
+  // 直角ハイライト：頂点から2辺に沿った正方形型マーク
+  for (const rightAngle of rightAngleData ?? []) {
+    const [A, B, C] = rightAngle.points;
+
+    if (!points[A] || !points[B] || !points[C]) continue;
+
+    const vertex = points[B];
+
+    // 頂点から両方向への単位ベクトル
+    const v1 = {
+      x: points[A].x - vertex.x,
+      y: points[A].y - vertex.y
+    };
+
+    const v2 = {
+      x: points[C].x - vertex.x,
+      y: points[C].y - vertex.y
+    };
+
+    const len1 = Math.hypot(v1.x, v1.y);
+    const len2 = Math.hypot(v2.x, v2.y);
+
+    if (len1 === 0 || len2 === 0) continue;
+
+    v1.x /= len1;
+    v1.y /= len1;
+    v2.x /= len2;
+    v2.y /= len2;
+
+    // 直角マークの大きさ
+    const size = 14;
+
+    // 正方形の3つの頂点
+    const p1 = {
+      x: vertex.x + v1.x * size,
+      y: vertex.y + v1.y * size
+    };
+
+    const p2 = {
+      x: p1.x + v2.x * size,
+      y: p1.y + v2.y * size
+    };
+
+    const p3 = {
+      x: vertex.x + v2.x * size,
+      y: vertex.y + v2.y * size
+    };
+
+    const path = document.createElementNS(SVG_NS, "path");
+
+    path.setAttribute(
+      "d",
+      `M ${vertex.x} ${vertex.y}
+      L ${p1.x} ${p1.y}
+      L ${p2.x} ${p2.y}
+      L ${p3.x} ${p3.y}
+      Z`
+    );
+
+    path.setAttribute("fill", "#60a5fa");
+    path.setAttribute("fill-opacity", "0.35");
+    path.setAttribute("stroke", "#60a5fa");
+    path.setAttribute("stroke-width", "2");
+    path.setAttribute("stroke-linejoin", "round");
+
+    // 色のアニメーション
+    const anim = document.createElementNS(SVG_NS, "animate");
+
+    anim.setAttribute("attributeName", "fill");
+    anim.setAttribute(
+      "values",
+      "#60a5fa;#818cf8;#a78bfa;#60a5fa"
+    );
+    anim.setAttribute("dur", "3s");
+    anim.setAttribute("repeatCount", "indefinite");
+
+    path.appendChild(anim);
+    group.appendChild(path);
+  }
+
+  // 平行記号：「>」を各直線の中央に描画
+  for (const parallel of parallelLinesData ?? []) {
+    const lines = parallel.lines ?? [];
+    if (lines.length !== 2) continue;
+
+    // 1本目の直線を基準方向とする
+    const [A1, B1] = lines[0];
+    if (!points[A1] || !points[B1]) continue;
+
+    const P1 = points[A1];
+    const Q1 = points[B1];
+
+    let ux = Q1.x - P1.x;
+    let uy = Q1.y - P1.y;
+
+    const len1 = Math.hypot(ux, uy);
+    if (len1 <= 1e-8) continue;
+
+    ux /= len1;
+    uy /= len1;
+
+    const nx = -uy;
+    const ny = ux;
+
+    // 記号の全体幅
+    const markLength = 10;
+
+    // 記号の中央を直線の中央に合わせるための
+    // 頂点のオフセット
+    const apexOffset = markLength / 2;
+
+    const lineCenters = [];
+
+    for (const lineIds of lines) {
+      const [A, B] = lineIds;
+      if (!points[A] || !points[B]) continue;
+
+      const P = points[A];
+      const Q = points[B];
+
+      let dx = Q.x - P.x;
+      let dy = Q.y - P.y;
+
+      const len = Math.hypot(dx, dy);
+      if (len <= 1e-8) continue;
+
+      dx /= len;
+      dy /= len;
+
+      // 1本目と方向をそろえる
+      if (dx * ux + dy * uy < 0) {
+        dx = -dx;
+        dy = -dy;
+      }
+
+      lineCenters.push({
+        x: (P.x + Q.x) / 2,
+        y: (P.y + Q.y) / 2
+      });
+    }
+
+    if (lineCenters.length !== 2) continue;
+
+    for (const center of lineCenters) {
+      // 「>」の頂点
+      const tipX = center.x + ux * apexOffset;
+      const tipY = center.y + uy * apexOffset;
+
+      // 開いた側の2端点
+      const baseX = center.x - ux * apexOffset;
+      const baseY = center.y - uy * apexOffset;
+
+      const upperX = baseX + nx * apexOffset;
+      const upperY = baseY + ny * apexOffset;
+
+      const lowerX = baseX - nx * apexOffset;
+      const lowerY = baseY - ny * apexOffset;
+
+      for (const [start, end] of [
+        [[upperX, upperY], [tipX, tipY]],
+        [[tipX, tipY], [lowerX, lowerY]]
+      ]) {
+        const mark = document.createElementNS(SVG_NS, "line");
+
+        mark.setAttribute("x1", start[0]);
+        mark.setAttribute("y1", start[1]);
+        mark.setAttribute("x2", end[0]);
+        mark.setAttribute("y2", end[1]);
+
+        mark.setAttribute("stroke", "blue");
+        mark.setAttribute("stroke-width", "3");
+        mark.setAttribute("stroke-linecap", "round");
+        mark.setAttribute("pointer-events", "none");
+
+        group.appendChild(mark);
+      }
+    }
+  }
+
+  // 等長記号：各線分の中央に垂直な短い線を描画
+  for (const equalSegments of equalSegmentData ?? []) {
+    const segments = equalSegments.points ?? [];
+    if (segments.length !== 2) continue;
+
+    for (const [A, B] of segments) {
+      if (!points[A] || !points[B]) continue;
+
+      const P = points[A];
+      const Q = points[B];
+
+      const dx = Q.x - P.x;
+      const dy = Q.y - P.y;
+
+      const len = Math.hypot(dx, dy);
+      if (len <= 1e-8) continue;
+
+      // 線分に垂直な単位ベクトル
+      const nx = -dy / len;
+      const ny = dx / len;
+
+      // 中点
+      const cx = (P.x + Q.x) / 2;
+      const cy = (P.y + Q.y) / 2;
+
+      const markLength = 10;
+
+      const mark = document.createElementNS(
+        SVG_NS,
+        "line"
+      );
+
+      mark.setAttribute(
+        "x1",
+        cx - nx * markLength / 2
+      );
+      mark.setAttribute(
+        "y1",
+        cy - ny * markLength / 2
+      );
+      mark.setAttribute(
+        "x2",
+        cx + nx * markLength / 2
+      );
+      mark.setAttribute(
+        "y2",
+        cy + ny * markLength / 2
+      );
+
+      mark.setAttribute("stroke", "blue");
+      mark.setAttribute("stroke-width", "3");
+      mark.setAttribute("stroke-linecap", "round");
+      mark.setAttribute("pointer-events", "none");
+
+      group.appendChild(mark);
+    }
+  }
+
+  // 線分・弧ハイライトの端点を再描画
+  const highlightedPointNames = new Set();
+
+  // 線分の端点
+  for (const data of segmentData ?? []) {
+    for (const name of data.points) {
+      highlightedPointNames.add(name);
+    }
+  }
+
+  // 弧の端点
+  for (const arc of arcData ?? []) {
+    for (const name of arc.points) {
+      highlightedPointNames.add(name);
+    }
+  }
+
+  // 角の頂点
+  for (const angleDataItem of angleData ?? []) {
+    highlightedPointNames.add(angleDataItem.points[1]);
+  }
+
+  // 直角の頂点
+  for (const rightAngleDataItem of rightAngleData ?? []) {
+    highlightedPointNames.add(rightAngleDataItem.points[1])
+  }
+
+  // 点を最前面に再描画
+  for (const name of highlightedPointNames) {
+    const P = points[name];
+    if (!P) continue;
+
+    const circle = document.createElementNS(
+      SVG_NS,
+      "circle"
+    );
+
+    circle.setAttribute("cx", P.x);
+    circle.setAttribute("cy", P.y);
+    circle.setAttribute("r", "4");
+    circle.setAttribute("fill", "blue");
+    circle.setAttribute("stroke", "blue");
+
+    group.appendChild(circle);
+  }
+
+  svg.appendChild(group);
+}
+
+// スライダーの値を0～1に変換
+function getParameter() {
+  return Number(pointSlider.value) / 1000;
+}
+
+// 描画
+function drawGeometry() {
+  if (!currentGeometry) return;
+
+  const points = renderGeometry(currentGeometry, svg, {
+    dynamicValues: {
+      P: getParameter()
+    }
+  });
+
+  // 選択中の推論結果を再描画
+  if (
+    activeHighlightSegments ||
+    activeHighlightArcs ||
+    activeHighlightAngles ||
+    activeHighlightRightAngles ||
+    activeHighlightParallelLines ||
+    activeHighlightEqualSegments
+  ) {
+    highlightSegments(
+      activeHighlightSegments ?? [],
+      points,
+      activeHighlightArcs ?? [],
+      activeHighlightAngles ?? [],
+      activeHighlightRightAngles ?? [],
+      activeHighlightParallelLines ?? [],
+      activeHighlightEqualSegments ?? []
+    );
+  }
+}
+
+// 年度の読み込み
+async function loadGeometry(year) {
+  try {
+    const response = await fetch(`./geometry/${year}.json`);
+
+    if (!response.ok) {
+      throw new Error(
+        `${year}年の問題データが見つかりません`
+      );
+    }
+
+    const geometry = await response.json();
+
+    activeHighlightSegments = null;
+    activeHighlightArcs = null;
+    activeHighlightAngles = null;
+    activeHighlightRightAngles = null;
+    activeHighlightParallelLines = null;
+    activeHighlightEqualSegments = null;
+
+    currentGeometry = geometry;
+
+    // 動点Pが定義されているか確認
+    const hasDynamicPoint =
+      geometry.points?.P?.type === "dynamic_on_segment" ||
+      geometry.points?.P?.type === "dynamic_on_arc";
+
+    dynamicPointControls.style.display =
+      hasDynamicPoint ? "block" : "none";
+
+    // スライダーを初期位置に戻す
+    pointSlider.value = 500;
+    pointValue.textContent = "0.500";
+
+    // 条件に合わせるボタンを表示するか
+    fitConditionButton.style.display =
+      hasDynamicPoint && geometry.condition
+        ? "block"
+        : "none";
+
+    drawGeometry();
+    updateProblemInfo(geometry); 
+
+
+  } catch (error) {
+    console.error(error);
+
+    svg.replaceChildren();
+    currentGeometry = null;
+
+    dynamicPointControls.style.display = "none";
+
+    alert(`${year}年の図形を読み込めませんでした。`);
+  }
+}
+
+// スライダー操作
+pointSlider.addEventListener("input", () => {
+  const t = getParameter();
+
+  pointValue.textContent = t.toFixed(3);
+
+  drawGeometry();
+});
+
+// 初期表示
+loadGeometry(yearSelect.value);
+
+// 年度変更時
+yearSelect.addEventListener("change", () => {
+  loadGeometry(yearSelect.value);
+});
+
+// 条件に合わせるボタン
+fitConditionButton.addEventListener("click", () => {
+  if (!currentGeometry) return;
+
+  try {
+    // 条件を満たすPの位置を計算
+    const t = findDynamicParameter(currentGeometry);
+
+    // スライダーに反映
+    pointSlider.value = Math.round(t * 1000);
+
+    // 表示も更新
+    pointValue.textContent = getParameter().toFixed(3);
+
+    // 図形を再描画
+    drawGeometry();
+
+  } catch (error) {
+    console.error(error);
+    alert(error.message);
+  }
+});
+
+// 推論開始
+// 推論開始ボタンのイベントリスナー（app.js 該当箇所の置き換え）
+startInferenceButton.addEventListener("click", () => {
+  if (!currentGeometry) return;
+
+  try {
+    if (fitConditionButton.style.display === "block") {
+      const t = findDynamicParameter(currentGeometry);
+      pointSlider.value = Math.round(t * 1000);
+      pointValue.textContent = getParameter().toFixed(3);
+      drawGeometry();
+    }
+  } catch (error) {
+    console.error(error);
+    alert(error.message);
+  }
+
+  const { points, facts, results, proofSteps } = runInference(
+    currentGeometry,
+    { P: getParameter() }
+  );
+
+  inferenceResults.replaceChildren();
+
+  const heading = document.createElement("h2");
+  heading.textContent = "推論結果";
+  inferenceResults.appendChild(heading);
+
+  // --- 表示切り替えタブの作成 ---
+  const tabContainer = document.createElement("div");
+  tabContainer.style.display = "flex";
+  tabContainer.style.gap = "8px";
+  tabContainer.style.marginBottom = "12px";
+
+  const proofTabBtn = document.createElement("button");
+  proofTabBtn.type = "button";
+  proofTabBtn.textContent = "証明の道筋（ゴールまで）";
+
+  const allTabBtn = document.createElement("button");
+  allTabBtn.type = "button";
+  allTabBtn.textContent = `すべての推論結果 (${results.length}件)`;
+
+  // 簡易ボタンスタイル（既存のCSSに合わせて調整可）
+  const setTabStyle = (activeBtn, inactiveBtn) => {
+    activeBtn.style.fontWeight = "bold";
+    activeBtn.style.backgroundColor = "#3B82F6";
+    activeBtn.style.color = "#ffffff";
+    activeBtn.style.padding = "6px 12px";
+    activeBtn.style.borderRadius = "6px";
+    activeBtn.style.border = "none";
+    activeBtn.style.cursor = "pointer";
+
+    inactiveBtn.style.fontWeight = "normal";
+    inactiveBtn.style.backgroundColor = "#e2e8f0";
+    inactiveBtn.style.color = "#334155";
+    inactiveBtn.style.padding = "6px 12px";
+    inactiveBtn.style.borderRadius = "6px";
+    inactiveBtn.style.border = "none";
+    inactiveBtn.style.cursor = "pointer";
+  };
+
+  tabContainer.appendChild(proofTabBtn);
+  tabContainer.appendChild(allTabBtn);
+  inferenceResults.appendChild(tabContainer);
+
+  // コンテンツ描画エリア
+  const contentArea = document.createElement("div");
+  inferenceResults.appendChild(contentArea);
+
+  // カード1枚を生成する共通ヘルパー（ハイライト処理も共通化）
+  const createResultCard = (result, stepPrefix = "") => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "inference-card";
+
+    const conclusion = document.createElement("div");
+    conclusion.className = "inference-card-conclusion";
+    conclusion.textContent = `${stepPrefix}${result.conclusion}`;
+
+    const reason = document.createElement("div");
+    reason.className = "inference-card-reason";
+
+    // 根拠となるステップ番号があれば表示（例: [①, ②より]）
+    const depPrefix =
+      result.depNumbers && result.depNumbers.length > 0
+        ? `[${result.depNumbers.map((n) => `(${n})`).join("・")}より] `
+        : "";
+
+    reason.textContent = `理由：${depPrefix}${result.reason}（${result.rule}）`;
+
+    button.appendChild(conclusion);
+    button.appendChild(reason);
+
+    // 既存のハイライトクリックイベントをバインド
+    button.addEventListener("click", () => {
+      activeHighlightSegments = result.highlightSegments ?? [];
+      activeHighlightArcs = result.highlightArcs ?? [];
+
+      const isTwoColorAngle =
+        result.type === "angle_relation" ||
+        result.source === "inscribed_angle_theorem_1" ||
+        result.source === "equal_arc_inscribed_angle";
+
+      const isHighlightSegments =
+        result.source === "alternate_angles" ||
+        result.source === "corresponding_angles" ||
+        result.source === "isosceles_triangle_base_angles";
+
+      activeHighlightAngles =
+        result.type === "equal_angle" || result.type === "angle_relation"
+          ? (result.angles ?? []).map((pts, index) => ({
+              points: pts,
+              showTick: result.type !== "angle_relation",
+              theme: isTwoColorAngle && index === 1 ? "secondary" : "primary"
+            }))
+          : result.type === "triangle_angle_sum" || result.type === "angle_addition" || result.type === "straight_angle_sum"
+            ? (result.highlightAngles ?? []).map((angle) => ({
+                points: angle.points,
+                showTick: false,
+                theme: angle.theme ?? "primary"
+              }))
+            : result.type === "triangle_exterior_angle_sum"
+              ? [
+                  { points: result.exteriorAngle, showTick: false, theme: "secondary" },
+                  ...result.remoteAngles.map((angle) => ({
+                    points: angle,
+                    showTick: false,
+                    theme: "primary"
+                  }))
+                ]
+              : [];
+
+      activeHighlightRightAngles =
+        result.type === "right_angle" ? [{ points: result.angle }] : [];
+
+      if (result.type === "equal_angle" && !isTwoColorAngle && !isHighlightSegments) {
+        activeHighlightSegments = [];
+        activeHighlightArcs = [];
+      }
+
+      if (isTwoColorAngle) {
+        activeHighlightArcs =
+          result.source === "equal_arc_inscribed_angle"
+            ? (result.highlightArcs ?? [])
+            : [];
+        activeHighlightSegments = (result.highlightSegments ?? []).map(
+          (seg, index) => ({
+            ...seg,
+            theme: index >= 2 ? "secondary" : "primary"
+          })
+        );
+      }
+
+      if (result.type === "right_angle") {
+        activeHighlightArcs = [];
+        activeHighlightAngles = [];
+        activeHighlightSegments =
+          result.rule === "直径に対する円周角"
+            ? (result.highlightSegments ?? [])
+            : [];
+      }
+
+      activeHighlightParallelLines =
+        result.type === "parallel" ? [{ lines: result.lines }] : [];
+
+      if (result.type === "parallel") {
+        activeHighlightArcs = [];
+        activeHighlightAngles = [];
+        activeHighlightRightAngles = [];
+      }
+
+      activeHighlightEqualSegments =
+        result.type === "equal_length"
+          ? [{ points: result.segments ?? [] }]
+          : [];
+
+      drawGeometry();
+    });
+
+    return button;
+  };
+
+  // --- 「証明の道筋」描画関数 ---
+  const renderProofView = () => {
+    setTabStyle(proofTabBtn, allTabBtn);
+    contentArea.replaceChildren();
+
+    if (!currentGeometry.goal) {
+      const msg = document.createElement("p");
+      msg.textContent = "JSONファイルに goal が設定されていません。";
+      contentArea.appendChild(msg);
+      return;
+    }
+
+    if (!proofSteps || proofSteps.length === 0) {
+      const msg = document.createElement("p");
+      msg.textContent = "現在の推論ルールではゴールに到達できませんでした。「すべての推論結果」で途中経過を確認してください。";
+      contentArea.appendChild(msg);
+      return;
+    }
+
+    const list = document.createElement("ul");
+    for (const step of proofSteps) {
+      const card = createResultCard(step, `(${step.stepNumber}) `);
+      list.appendChild(card);
+    }
+    contentArea.appendChild(list);
+
+        // 模範解答の文章ボックスを追加
+    const proofText = formatProofText(proofSteps, currentGeometry.goal);
+    if (proofText) {
+      const answerBox = document.createElement("div");
+      answerBox.style.marginTop = "16px";
+      answerBox.style.padding = "14px";
+      answerBox.style.backgroundColor = "#ffffff";
+      answerBox.style.border = "1px solid #cbd5e1";
+      answerBox.style.borderRadius = "8px";
+      answerBox.style.fontFamily = "serif";
+      answerBox.style.lineHeight = "1.8";
+      answerBox.style.whiteSpace = "pre-wrap";
+
+      const answerTitle = document.createElement("div");
+      answerTitle.style.fontWeight = "bold";
+      answerTitle.style.fontFamily = "sans-serif";
+      answerTitle.style.marginBottom = "8px";
+      answerTitle.style.color = "#1e293b";
+      answerTitle.textContent = "【模範解答（記述例）】";
+
+      const answerBody = document.createElement("div");
+      answerBody.textContent = proofText;
+
+      answerBox.appendChild(answerTitle);
+      answerBox.appendChild(answerBody);
+      contentArea.appendChild(answerBox);
+    }
+
+  };
+
+
+  // --- 「すべての推論結果」描画関数 ---
+  const renderAllView = () => {
+    setTabStyle(allTabBtn, proofTabBtn);
+    contentArea.replaceChildren();
+
+    if (results.length === 0) {
+      const msg = document.createElement("p");
+      msg.textContent = "推論できる結論がありません。";
+      contentArea.appendChild(msg);
+      return;
+    }
+
+    const list = document.createElement("ul");
+    for (const result of results) {
+      list.appendChild(createResultCard(result));
+    }
+    contentArea.appendChild(list);
+  };
+
+  proofTabBtn.addEventListener("click", renderProofView);
+  allTabBtn.addEventListener("click", renderAllView);
+
+  // 初期表示は「証明の道筋」（goalがない場合は全推論結果）
+  if (currentGeometry.goal) {
+    renderProofView();
+  } else {
+    renderAllView();
+  }
+});
+
+const generateProblemButton = document.getElementById("generateProblemButton");
+const problemInfo = document.getElementById("problemInfo");
+const difficultySelect = document.getElementById("difficultySelect");
+
+// geometry.points から初期条件（仮定）のリストを抽出する
+function extractInitialConditions(geometry) {
+  const conditions = [];
+  if (!geometry?.points) return conditions;
+
+  for (const [id, data] of Object.entries(geometry.points)) {
+    switch (data.type) {
+      case "equal_distance_on_circle":
+        conditions.push(`${data.from}${id} = ${data.equal_to.join("")}`);
+        break;
+      case "equal_arc_on_circle":
+        conditions.push(`弧${data.from}${id} = 弧${data.equal_to.join("")}`);
+        break;
+      case "equal_distance_on_segment":
+        conditions.push(`${data.from}${id} = ${data.equal_to.join("")}`);
+        break;
+      case "equal_distance_on_line":
+        conditions.push(`${id}${data.points[0]} = ${id}${data.points[1]}`);
+        break;
+      case "parallel_on_circle":
+      case "parallel_line_intersection":
+        conditions.push(`${data.through}${id} ∥ ${data.parallel_to.join("")}`);
+        break;
+      case "angle_bisector_on_circle":
+        conditions.push(`∠${data.arms[0]}${data.vertex}${id} = ∠${id}${data.vertex}${data.arms[1]}`);
+        break;
+      case "opposite_on_circle":
+        conditions.push(`${data.point}${id} は円の直径`);
+        break;
+      case "perpendicular_projection":
+        conditions.push(`${data.point}${id} ⊥ ${data.line.join("")}`);
+        break;
+      case "equal_angle_on_circle":
+        conditions.push(`∠${data.known_arm}${data.vertex}${id} = ∠${data.reference_angle.join("")}`);
+        break;
+    }
+  }
+
+  return conditions;
+}
+
+// 画面上の問題情報エリア（初期条件・動点条件・証明目標）を更新する
+function updateProblemInfo(geometry, meta = null) {
+  if (!problemInfo || !geometry) return;
+
+  const initConds = extractInitialConditions(geometry);
+  const initText = initConds.length > 0 ? initConds.join(" , ") : "なし";
+
+  let dynText = "";
+  if (geometry.condition) {
+    const cond = geometry.condition;
+    if (cond.type === "equal_angle") {
+      dynText = `∠${cond.angle1.join("")} = ∠${cond.angle2.join("")}`;
+    } else if (cond.type === "equal_length") {
+      dynText = `${cond.length1.join("")} = ${cond.length2.join("")}`;
+    } else if (cond.type === "parallel") {
+      dynText = `${cond.line1.join("")} ∥ ${cond.line2.join("")}`;
+    } else if (cond.type === "perpendicular") { 
+      dynText = `${cond.line1.join("")} ⊥ ${cond.line2.join("")}`;
+    }
+  }
+
+  let goalText = "";
+  if (geometry.goal) {
+    const g = geometry.goal;
+    if (g.type === "congruent_triangle") {
+      goalText = `△${g.triangles[0].join("")} ≡ △${g.triangles[1].join("")}`;
+    } else if (g.type === "similar_triangle") {
+      goalText = `△${g.triangles[0].join("")} ∽ △${g.triangles[1].join("")}`;
+    } else if (g.type === "equal_length") {
+      goalText = `${g.segments[0].join("")} = ${g.segments[1].join("")}`;
+    } else if (g.type === "equal_angle") {
+      goalText = `∠${g.angles[0].join("")} = ∠${g.angles[1].join("")}`;
+    }
+  }
+
+  problemInfo.style.display = "block";
+  problemInfo.innerHTML = `
+    ${meta ? `<div><strong>【生成成功】</strong>（試行回数: ${meta.attempt}回 / ステップ数: ${meta.stepCount}）</div>` : ""}
+    <div><strong>初期条件：</strong>${initText}</div>
+    ${dynText ? `<div><strong>動点条件：</strong>${dynText}</div>` : ""}
+    ${goalText ? `<div><strong>証明目標：</strong>${goalText} であることを証明しなさい。</div>` : ""}
+  `;
+}
+
+
+if (generateProblemButton) {
+  generateProblemButton.addEventListener("click", () => {
+    const difficulty = difficultySelect ? difficultySelect.value : "normal";
+    const generated = generateTargetDrivenProblem(difficulty);
+
+    if (!generated) {
+      alert("条件を満たす問題を生成できませんでした。もう一度お試しください。");
+      return;
+    }
+
+    activeHighlightSegments = null;
+    activeHighlightArcs = null;
+    activeHighlightAngles = null;
+    activeHighlightRightAngles = null;
+    activeHighlightParallelLines = null;
+    activeHighlightEqualSegments = null;
+
+    currentGeometry = generated.geometry;
+
+    dynamicPointControls.style.display = "block";
+    fitConditionButton.style.display = "block";
+    pointSlider.value = Math.round(generated.t * 1000);
+    pointValue.textContent = getParameter().toFixed(3);
+
+    drawGeometry();
+
+    // 初期条件・動点条件・証明目標をまとめて表示
+    updateProblemInfo(currentGeometry, {
+      attempt: generated.attempt,
+      stepCount: generated.stepCount,
+      difficultyLabel: generated.difficultyLabel
+    });
+
+    startInferenceButton.click();
+  });
+}
+
