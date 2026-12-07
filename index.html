@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>証明問題メーカー - 図形描画</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+    <!-- 上部コントロールバー -->
+  <header class="app-header">
+    <div class="header-title-group">
+      <h1>証明問題メーカー</h1>
+      <span class="dev-badge">開発中</span>
+    </div>
+
+    <div class="header-controls">
+      <!-- 機能①：過去問の表示 -->
+      <div class="control-group past-paper-group">
+        <label for="yearSelect">過去問：</label>
+        <select id="yearSelect">
+          <option value="2017">2017年</option>
+          <option value="2018">2018年</option>
+          <option value="2019">2019年</option>
+          <option value="2020">2020年</option>
+          <option value="2021">2021年</option>
+          <option value="2022">2022年</option>
+          <option value="2023">2023年</option>
+          <option value="2024">2024年</option>
+          <option value="2025">2025年</option>
+          <option value="2026" selected>2026年</option>
+        </select>
+      </div>
+
+      <!-- 機能②：新しい問題の自動生成（視覚的に分離したグループ） -->
+      <div class="control-group generator-group">
+        <span class="group-label">新規作成：</span>
+        <select id="difficultySelect" aria-label="難易度">
+          <option value="easy">簡単（4〜9ステップ）</option>
+          <option value="normal" selected>普通（8〜13ステップ）</option>
+          <option value="hard">難（11〜16ステップ）</option>
+          <option value="very_hard">超難（15ステップ〜）</option>
+        </select>
+        <button id="generateProblemButton" type="button" class="btn-primary">
+          問題を自動生成
+        </button>
+      </div>
+    </div>
+  </header>
+
+
+  <!-- メインコンテンツ（タブレット・PCは左右2カラム、スマホは1カラム） -->
+  <main class="main-layout">
+    <!-- 左カラム：問題文・図形・動点操作 -->
+    <section class="left-pane">
+      <div id="problemInfo" class="problem-info-box" style="display: none;"></div>
+
+      <div class="canvas-wrapper">
+        <svg id="canvas" viewBox="0 0 500 400" preserveAspectRatio="xMidYMid meet"></svg>
+      </div>
+
+      <div class="canvas-controls">
+        <div id="dynamicPointControls" class="slider-box" style="display: none;">
+          <div class="slider-header">
+            <span><strong>動点 P の位置</strong></span>
+            <span>移動割合：<strong id="pointValue">0.500</strong></span>
+          </div>
+          <input type="range" id="pointSlider" min="0" max="1000" value="500" />
+        </div>
+
+        <div class="action-buttons">
+          <button id="fitConditionButton" type="button" class="btn-secondary" style="display: none;">
+            条件に合わせる
+          </button>
+          <button id="startInferenceButton" type="button" class="btn-accent">
+            推論開始
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右カラム：推論結果・証明の道筋 -->
+    <section class="right-pane">
+      <div id="inferenceResults" class="results-container">
+        <h2>推論結果</h2>
+        <p class="placeholder-text">「推論開始」または「問題を自動生成」を押してください。</p>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>

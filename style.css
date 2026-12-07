@@ -1,0 +1,411 @@
+/* ========================================
+   ベース設定（目に優しい落ち着いたトーン）
+   ======================================== */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+  background-color: #F4F7FA; /* 3色グラデーションをやめ、目に優しい淡いブルーグレーに */
+  color: #1E293B; /* 長文が読みやすいダークグレー */
+  min-height: 100vh;
+  line-height: 1.6;
+}
+
+/* ========================================
+   上部ヘッダーバー（スッキリ1行に集約）
+   ======================================== */
+.app-header {
+  background-color: #FFFFFF;
+  border-bottom: 1px solid #E2E8F0;
+  padding: 10px 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+.header-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.header-title-group h1 {
+  margin: 0;
+  font-size: 1.15rem;
+  color: #0369A1; /* 落ち着いた深い水色 */
+  font-weight: 700;
+}
+
+.dev-badge {
+  font-size: 0.72rem;
+  background-color: #FEF3C7;
+  color: #92400E;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.header-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.control-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #475569;
+}
+
+/* 機能①：過去問グループ */
+.past-paper-group {
+  padding-right: 14px;
+  border-right: 1px solid #CBD5E1; /* ここで明確に仕切りを入れる */
+}
+
+/* 機能②：自動生成グループ（淡い水色の枠で囲って「別の機能」と伝える） */
+.generator-group {
+  background-color: #F0F9FF;
+  border: 1px solid #BAE6FD;
+  padding: 4px 6px 4px 12px;
+  border-radius: 10px;
+}
+
+.group-label {
+  color: #0369A1;
+  white-space: nowrap;
+}
+
+
+/* セレクトボックス（控えめな水色アクセント） */
+select {
+  padding: 6px 12px;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  background-color: #F8FAFC;
+  color: #1E293B;
+  font-size: 0.88rem;
+  font-weight: 500;
+  min-height: 36px;
+  cursor: pointer;
+  transition: border-color 0.2s, background-color 0.2s;
+}
+
+select:hover,
+select:focus {
+  outline: none;
+  border-color: #0284C7;
+  background-color: #FFFFFF;
+}
+
+/* ボタン共通（派手な影やアニメを抑えた落ち着いたデザイン） */
+button {
+  padding: 7px 16px;
+  border: none;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 36px;
+  transition: background-color 0.2s, opacity 0.2s;
+}
+
+button:active {
+  opacity: 0.85;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* メインボタン（自動生成） */
+.btn-primary {
+  background-color: #0284C7;
+  color: #FFFFFF;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: #0369A1;
+}
+
+/* サブボタン（条件に合わせる） */
+.btn-secondary {
+  background-color: #E0F2FE;
+  color: #0369A1;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background-color: #BAE6FD;
+}
+
+/* アクセントボタン（推論開始） */
+.btn-accent {
+  background-color: #0D9488;
+  color: #FFFFFF;
+}
+
+.btn-accent:hover:not(:disabled) {
+  background-color: #0F766E;
+}
+
+/* ========================================
+   メイン2カラムレイアウト（余白を整理してコンパクトに）
+   ======================================== */
+.main-layout {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 16px;
+  display: grid;
+  grid-template-columns: 430px 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+/* 左ペイン：バラバラの箱をやめて「1枚の白いカード」に統合！ */
+.left-pane {
+  position: sticky;
+  top: 68px;
+  background-color: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+/* 問題文エリア（左の箱の中にスッキリなじませる） */
+.problem-info-box {
+  background-color: #F0F9FF;
+  border-left: 3px solid #0284C7;
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 0.86rem;
+  color: #1E293B;
+}
+
+.problem-info-box div {
+  margin-bottom: 3px;
+}
+
+.problem-info-box div:last-child {
+  margin-bottom: 0;
+}
+
+/* 図形キャンバス（余計な二重枠をなくしてスッキリ） */
+.canvas-wrapper {
+  background-color: #FFFFFF;
+  border: 1px solid #F1F5F9;
+  border-radius: 8px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+}
+
+#canvas {
+  width: 100%;
+  height: auto;
+  max-height: 340px;
+  display: block;
+}
+
+/* スライダー＆操作ボタン（区切り線だけでシンプルに整理） */
+.canvas-controls {
+  border-top: 1px solid #E2E8F0;
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.slider-header {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  color: #475569;
+  margin-bottom: 4px;
+}
+
+#pointSlider {
+  width: 100%;
+  accent-color: #0284C7;
+  cursor: pointer;
+}
+
+.action-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.action-buttons button {
+  flex: 1;
+}
+
+/* ========================================
+   右ペイン：推論結果・証明ステップ（読みやすさ重視）
+   ======================================== */
+.right-pane {
+  background-color: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  padding: 16px 18px;
+  min-height: 440px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.right-pane h2 {
+  margin: 0 0 12px 0;
+  font-size: 1.05rem;
+  color: #0369A1;
+  border-bottom: 1px solid #E2E8F0;
+  padding-bottom: 8px;
+}
+
+.placeholder-text {
+  color: #64748B;
+  font-size: 0.9rem;
+}
+
+/* 推論カード一覧（線と余白を控えめにして目が滑らないように） */
+#inferenceResults ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.inference-card {
+  width: 100%;
+  text-align: left;
+  background-color: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  padding: 9px 12px;
+  min-height: auto;
+  font-weight: normal;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.inference-card:hover,
+.inference-card:focus {
+  background-color: #F0F9FF;
+  border-color: #7DD3FC;
+  outline: none;
+}
+
+.inference-card-conclusion {
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: #0F172A; /* 結論は黒に近い濃紺でくっきり読みやすく */
+  margin-bottom: 2px;
+}
+
+.inference-card-reason {
+  font-size: 0.8rem;
+  color: #64748B; /* 理由は少し落ち着いたグレーにして強弱をつける */
+}
+
+/* ========================================
+   タブレット縦向き・スマホ対応（幅 860px 以下）
+   ======================================== */
+@media (max-width: 860px) {
+  /* スマホ時はヘッダーの固定を解除し、スクロールしたら図形が最上部に固定されるようにする */
+  .app-header {
+    position: static;
+    padding: 8px 12px;
+  }
+
+  .main-layout {
+    grid-template-columns: 1fr;
+    padding: 8px 10px;
+    gap: 10px;
+  }
+
+  /* 左ペイン（問題文・図形・操作ボタン）を画面上部に固定！ */
+  .left-pane {
+    position: sticky;
+    top: 0;
+    z-index: 15;
+    padding: 8px 10px;
+    gap: 6px;
+    border-radius: 0 0 12px 12px;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12); /* 下のリストと重なったときに境界がわかる影 */
+  }
+
+  /* スマホで縦幅を圧迫しないよう、問題文と図形をコンパクトに調整 */
+  .problem-info-box {
+    padding: 6px 10px;
+    font-size: 0.78rem;
+    line-height: 1.4;
+    max-height: 76px;
+    overflow-y: auto; /* 初期条件が長いときは問題文の中だけスクロール可能に */
+  }
+
+  #canvas {
+    max-height: 205px; /* スマホの下半分で証明ステップが十分読める高さ */
+  }
+
+  .canvas-controls {
+    padding-top: 6px;
+    gap: 6px;
+  }
+
+  .slider-header {
+    font-size: 0.78rem;
+    margin-bottom: 2px;
+  }
+
+  .action-buttons button {
+    padding: 5px 10px;
+    font-size: 0.82rem;
+    min-height: 32px;
+  }
+
+    /* スマホ・タブレット縦向きでは「過去問」と「自動生成」を上下2段に分ける */
+  .header-controls {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .past-paper-group {
+    padding-right: 0;
+    border-right: none;
+    justify-content: space-between;
+  }
+
+  .past-paper-group select {
+    flex: 1;
+  }
+
+  .generator-group {
+    width: 100%;
+    padding: 6px 8px;
+    justify-content: space-between;
+  }
+
+  .generator-group select {
+    flex: 1;
+    min-width: 0;
+  }
+
+}
