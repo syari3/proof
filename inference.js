@@ -3690,6 +3690,8 @@ function deduceAngleEquations(
       const i1Name = keyToAngle.get(r1.iKey).join("");
       const i2Name = keyToAngle.get(r2.iKey).join("");
 
+      const iDeps = uf.getReasonIds(r1.iKey, r2.iKey);
+
       if (uf.isSame(r1.iKey, r2.iKey) && !uf.isSame(r1.cKey, r2.cKey)) {
         addNewEqualAngle(
           r1.cKey,
@@ -3709,6 +3711,19 @@ function deduceAngleEquations(
           [r1.id, r2.id, ...uf.getReasonIds(r1.cKey, r2.cKey)]
         );
       }
+
+      if (iDeps.length >= 2 && newFacts.length > 0) {
+          newFacts.at(-1).bridgeEqualities = [
+            {
+              type: "equal_angle",
+              angles: [keyToAngle.get(r1.iKey), keyToAngle.get(r2.iKey)],
+              conclusion: `∠${i1Name} = ∠${i2Name}`,
+              reason: "等角関係の推移律より",
+              rule: "等角関係の推移律",
+              dependencies: iDeps
+            }
+          ];
+        }
     }
   }
 

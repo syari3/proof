@@ -882,8 +882,8 @@ export async function generateTargetDrivenProblem(difficulty = "normal", onProgr
     };
 
     for (let attempt = 1; attempt <= config.maxAttempts; attempt++) {
-        // ★追加：20回ごとに一瞬だけブラウザに描画の時間を譲り、進捗を画面に伝える
-        if (attempt % 20 === 0) {
+        // ★追加：10回ごとに一瞬だけブラウザに描画の時間を譲り、進捗を画面に伝える
+        if (attempt % 10 === 0) {
             if (onProgress) onProgress(attempt, config.maxAttempts);
             await new Promise(resolve => setTimeout(resolve, 0));
         }
