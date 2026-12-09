@@ -1,0 +1,266 @@
+/* ========================================
+   証明組み立てUI（proofBuilder）用スタイル
+   ======================================== */
+.mode-switcher {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid #E2E8F0;
+  padding-bottom: 10px;
+}
+
+.mode-tab {
+  flex: 1;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background-color: #F1F5F9;
+  color: #475569;
+  font-weight: 600;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.mode-tab.active {
+  background-color: #0284C7;
+  color: #FFFFFF;
+}
+
+/* ブロック追加パレット */
+.builder-palette {
+  background-color: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.palette-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #475569;
+  margin-bottom: 6px;
+}
+
+.palette-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.palette-btn {
+  padding: 5px 10px;
+  font-size: 0.8rem;
+  min-height: auto;
+  background-color: #FFFFFF;
+  color: #0369A1;
+  border: 1px solid #BAE6FD;
+  border-radius: 6px;
+}
+
+.palette-btn:hover {
+  background-color: #E0F2FE;
+}
+
+.palette-btn.goal-btn {
+  background-color: #F0FDFA;
+  color: #0F766E;
+  border-color: #99F6E4;
+}
+
+.palette-btn.goal-btn:hover {
+  background-color: #CCFBF1;
+}
+
+/* 組み立て中のステップ一覧 */
+.builder-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.builder-card {
+  background-color: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  padding: 10px 12px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.builder-card.focused {
+  border-color: #0284C7;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.15);
+}
+
+.builder-card.grade-ok {
+  border-left: 4px solid #10B981;
+  background-color: #F0FDF4;
+}
+
+.builder-card.grade-ng {
+  border-left: 4px solid #EF4444;
+  background-color: #FEF2F2;
+}
+
+.builder-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  font-size: 0.82rem;
+}
+
+.step-badge {
+  font-weight: 700;
+  color: #0369A1;
+}
+
+.card-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.icon-btn {
+  padding: 2px 6px;
+  min-height: auto;
+  font-size: 0.78rem;
+  background-color: #F1F5F9;
+  color: #475569;
+  border-radius: 4px;
+}
+
+.icon-btn:hover {
+  background-color: #E2E8F0;
+}
+
+.icon-btn.danger:hover {
+  background-color: #FEE2E2;
+  color: #DC2626;
+}
+
+/* スロット（空欄）の見た目 */
+.builder-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.9rem;
+  margin-bottom: 4px;
+  line-height: 1.8;
+}
+
+.slot-select {
+  padding: 2px 4px;
+  min-height: 28px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #0F172A;
+  background-color: #F0F9FF;
+  border: 1px solid #7DD3FC;
+  border-radius: 5px;
+}
+
+.slot-select.active-target {
+  background-color: #FEF08A;
+  border-color: #EAB308;
+  box-shadow: 0 0 0 2px rgba(234, 179, 8, 0.3);
+}
+
+.rule-select, .cond-select {
+  padding: 3px 6px;
+  min-height: 28px;
+  font-size: 0.82rem;
+  background-color: #F8FAFC;
+  border: 1px solid #CBD5E1;
+  border-radius: 5px;
+}
+
+.dep-checks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: #475569;
+  margin-top: 4px;
+}
+
+.dep-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background-color: #F1F5F9;
+  padding: 1px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.grade-feedback {
+  margin-top: 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.grade-feedback.ok { color: #059669; }
+.grade-feedback.ng { color: #DC2626; }
+
+/* 採点ボタン＆総合結果 */
+.grade-submit-btn {
+  width: 100%;
+  background-color: #0D9488;
+  color: #FFFFFF;
+  font-size: 0.95rem;
+  padding: 10px;
+}
+
+.grade-submit-btn:hover {
+  background-color: #0F766E;
+}
+
+.grade-summary {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.grade-summary.perfect {
+  background-color: #ECFDF5;
+  border: 1px solid #6EE7B7;
+  color: #065F46;
+}
+
+.grade-summary.needs-fix {
+  background-color: #FFFBEB;
+  border: 1px solid #FCD34D;
+  color: #92400E;
+}
+
+.svg-hint-bar {
+  font-size: 0.78rem;
+  color: #0369A1;
+  background-color: #E0F2FE;
+  padding: 5px 10px;
+  border-radius: 6px;
+  margin-bottom: 10px;
+}
+
+/* 角・辺・三角形の記号とスロットのまとまりを途中で改行させない */
+.term-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+  background-color: #F8FAFC;
+  padding: 2px 5px;
+  border-radius: 6px;
+  border: 1px solid #E2E8F0;
+}
+
+.eq-operator {
+  font-weight: 700;
+  margin: 0 3px;
+  white-space: nowrap;
+}
+

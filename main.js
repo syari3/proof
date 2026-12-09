@@ -1,10 +1,13 @@
 import {
   renderGeometry,
-  findDynamicParameter
+  findDynamicParameter,
+  calculatePoints
 } from "./renderer.js";
 import { runInference } from "./inference.js";
 import { generateTargetDrivenProblem } from "./generator.js";
 import { formatProofText } from "./proofFormatter.js";
+import { ProofBuilderController } from "./proofBuilder.js";
+
 
 
 
@@ -774,6 +777,12 @@ fitConditionButton.addEventListener("click", () => {
 startInferenceButton.addEventListener("click", () => {
   if (!currentGeometry) return;
 
+  // ★修正：早期 return せず、表示の切り替えだけ行って下の推論処理をそのまま実行する
+  if (syncAutoTabUI) {
+    syncAutoTabUI();
+  }
+
+
   try {
     if (fitConditionButton.style.display === "block") {
       const t = findDynamicParameter(currentGeometry);
@@ -1125,6 +1134,11 @@ function updateProblemInfo(geometry, meta = null) {
     ${dynText ? `<div><strong>動点条件：</strong>${dynText}</div>` : ""}
     ${goalText ? `<div><strong>証明目標：</strong>${goalText} であることを証明しなさい。</div>` : ""}
   `;
+
+  // app.js の updateProblemInfo 関数の末尾に追加
+  if (proofBuilder) {
+    proofBuilder.reset();
+  }
 }
 
 
@@ -1179,7 +1193,6 @@ if (generateProblemButton) {
         difficultyLabel: generated.difficultyLabel
       });
 
-      startInferenceButton.click();
     } finally {
       // ★追加：成功しても失敗しても、最後にボタンを元に戻す
       generateProblemButton.disabled = false;
@@ -1189,3 +1202,99 @@ if (generateProblemButton) {
 }
 
 
+
+// app.js の末尾を以下に置き換え
+let latestPoints = null;
+let proofBuilder = null;
+
+const refreshLatestPoints = () => {
+  if (!currentGeometry) return;
+  latestPoints = renderGeometry(currentGeometry, svg, {
+    dynamicValues: { P: getParameter() }
+  });
+};
+
+let syncAutoTabUI = null;
+
+function setupSelfSolveMode() {
+  const rightPane = document.querySelector(".right-pane");
+  if (!rightPane) return;
+
+  const modeBar = document.createElement("div");
+  modeBar.className = "mode-switcher";
+
+  const solveModeBtn = document.createElement("button");
+  solveModeBtn.type = "button";
+  solveModeBtn.className = "mode-tab active";
+  solveModeBtn.textContent = "✏️ 自分で証明を解く";
+
+  const autoModeBtn = document.createElement("button");
+  autoModeBtn.type = "button";
+  autoModeBtn.className = "mode-tab";
+  autoModeBtn.textContent = "🤖 推論エンジン（模範解答）";
+
+  modeBar.append(solveModeBtn, autoModeBtn);
+
+  const builderContainer = document.createElement("div");
+  builderContainer.id = "proofBuilderContainer";
+
+  // ★修正：h2.after ではなく、inferenceResults の「直前（外側）」に入れる！
+  inferenceResults.before(modeBar, builderContainer);
+
+  proofBuilder = new ProofBuilderController({
+    container: builderContainer,
+    svgElement: svg,
+    getState: () => {
+      return {
+        geometry: currentGeometry,
+        points: currentGeometry ? calculatePoints(currentGeometry, { P: getParameter() }) : null,
+        parameter: getParameter()
+      };
+    },
+
+    onHighlightChange: (hl) => {
+      if (!hl) {
+        activeHighlightSegments = null;
+        activeHighlightAngles = null;
+        activeHighlightRightAngles = null;
+      } else {
+        activeHighlightSegments = hl.segments ?? [];
+        activeHighlightAngles = hl.angles ?? [];
+        activeHighlightRightAngles = hl.rightAngles ?? [];
+      }
+      activeHighlightArcs = null;
+      activeHighlightParallelLines = null;
+      activeHighlightEqualSegments = null;
+      drawGeometry();
+    }
+  });
+
+  const switchToSolve = () => {
+    solveModeBtn.classList.add("active");
+    autoModeBtn.classList.remove("active");
+    builderContainer.style.display = "block";
+    inferenceResults.style.display = "none";
+    proofBuilder.render();
+  };
+
+  // タブの見た目と表示エリアだけを「推論モード」にする関数
+  syncAutoTabUI = () => {
+    autoModeBtn.classList.add("active");
+    solveModeBtn.classList.remove("active");
+    builderContainer.style.display = "none";
+    inferenceResults.style.display = "block";
+  };
+
+  const switchToAuto = () => {
+    syncAutoTabUI();
+    startInferenceButton.click();
+  };
+
+  solveModeBtn.addEventListener("click", switchToSolve);
+  autoModeBtn.addEventListener("click", switchToAuto);
+
+  // 最初は「自分で解くモード」を表示し、推論結果エリアは隠す
+  switchToSolve();
+}
+
+setupSelfSolveMode();
