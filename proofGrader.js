@@ -50,7 +50,7 @@ function matchesRuleCategory(userRule, engineResult) {
         case "vertical":
             return r === "対頂角";
         case "inscribed":
-            return r.includes("円周角") || r === "円周角の定理②" || r === "円周角の定理①" || s.includues("inscribed_angle"); 
+            return r.includes("円周角") || r === "円周角の定理②" || r === "円周角の定理①" || s.includes("inscribed_angle"); 
         case "diameter_angle":
             return r === "直径に対する円周角";
         case "parallel_angle":
