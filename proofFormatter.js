@@ -165,7 +165,6 @@ function replaceAnglesInText(text, registry, points) {
     });
 }
 
-// 結論の等角式（∠A = ∠B）がゴールの2三角形の比較なら、tri1 = tri2 の順に揃える
 function formatConclusionWithCanonical(step, registry, points) {
     let conclusion = replaceAnglesInText(step.conclusion, registry, points);
 
@@ -177,17 +176,16 @@ function formatConclusionWithCanonical(step, registry, points) {
             const name1 = item1.canonical.join("");
             const name2 = item2.canonical.join("");
 
-            // 右辺に tri1、左辺に tri2 が来ていたら入れ替える
-            if (item1.role === "tri2" && item2.role === "tri1") {
+            // ① 右辺に tri1 が来ていて左辺が tri1 でないなら、tri1 を左へ（tri1 = ○）
+            if (item2.role === "tri1" && item1.role !== "tri1") {
                 conclusion = `∠${name2} = ∠${name1}`;
-            } else {
-                conclusion = `∠${name1} = ∠${name2}`;
             }
-
-            // 左辺が tri2 で右辺が tri2 でないなら入れ替える（常に tri1 を左、tri2 を右に寄せる）
-            if (item1.role === "tri2" && item2.role !== "tri2") {
+            // ② 左辺に tri2 が来ていて右辺が tri2 でないなら、tri2 を右へ（○ = tri2）
+            else if (item1.role === "tri2" && item2.role !== "tri2") {
                 conclusion = `∠${name2} = ∠${name1}`;
-            } else {
+            }
+            // ③ それ以外（両方 other や sub_tri など）は元の順番のまま
+            else {
                 conclusion = `∠${name1} = ∠${name2}`;
             }
         }
@@ -195,6 +193,7 @@ function formatConclusionWithCanonical(step, registry, points) {
 
     return conclusion;
 }
+
 
 // ========================================
 // 辺の名前の統一・正規化ヘルパー
@@ -340,6 +339,9 @@ function formatStepSentence(step, isLastStep, registry, points, segRegistry, goa
         reasonText = "平行線の錯角は等しいので、";
     } else if (step.rule === "平行線の同位角") {
         reasonText = "平行線の同位角は等しいので、";
+    } else if (step.rule === "平行線になる条件") {
+        const kindWord = step.source === "corresponding_angles_converse" ? "同位角" : "錯角";
+        reasonText = `${kindWord}が等しいので、`;
     } else if (step.rule === "対頂角" || reasonText.includes("対頂角")) {
         reasonText = "対頂角は等しいので、";
     } else if (step.rule === "共通な辺") {
@@ -370,7 +372,7 @@ function formatStepSentence(step, isLastStep, registry, points, segRegistry, goa
         const triMatch = reasonText.match(/三角形([A-Z]{3})/);
         const triName = triMatch ? `△${triMatch[1]}` : "三角形";
         reasonText = `${triName}の2つの角が等しいので二等辺三角形となり、`;
-     } else if (step.rule === "三角形の相似条件" || step.rule === "三角形の合同条件") {
+    } else if (step.rule === "三角形の相似条件" || step.rule === "三角形の合同条件") {
         // 途中のステップで相似・合同が出てきた場合
         const conditionPart = (step.reason.split("において、")[1] ?? step.reason).replace(/（.*?）/, "");
         const triPrefix = step.reason.includes("において、")

@@ -20,7 +20,7 @@ const RAY_DIRECTION_EPSILON = 1e-7;
 // ========================================
 
 // 点が線分の内部または端点上にあるか判定
-function isPointOnSegment(A, B, P) {
+export function isPointOnSegment(A, B, P) {
   const dx = B.x - A.x;
   const dy = B.y - A.y;
   const lengthSquared = dx * dx + dy * dy;
@@ -34,7 +34,7 @@ function isPointOnSegment(A, B, P) {
 }
 
 // 点が直線AB上にあるか判定する
-function isPointOnLine(A, B, P) {
+export function isPointOnLine(A, B, P) {
   const dx = B.x - A.x;
   const dy = B.y - A.y;
   const length = Math.hypot(dx, dy);
@@ -46,7 +46,7 @@ function isPointOnLine(A, B, P) {
 }
 
 // 対象線分AB全体が、描画済み線分によって覆われているか判定
-function isSegmentDrawn(AId, BId, geometry, points) {
+export function isSegmentDrawn(AId, BId, geometry, points) {
   const A = points[AId];
   const B = points[BId];
 
@@ -99,24 +99,24 @@ function isSegmentDrawn(AId, BId, geometry, points) {
 }
 
 // 線分名を正規化：CAとACを同じものにする
-function normalizeSegment(segment) {
+export function normalizeSegment(segment) {
   return JSON.stringify([...segment].sort());
 }
 
 // 加法の式を正規化して重複判定用キーを作る
-function normalizeSegmentAddition(equation) {
+export function normalizeSegmentAddition(equation) {
   const whole = normalizeSegment(equation.whole);
   const parts = equation.parts.map(normalizeSegment).sort();
   return `${whole}=${parts.join("+")}`;
 }
 
 // 等長関係を正規化して重複判定用キーを作る
-function normalizeEqualLength(segments) {
+export function normalizeEqualLength(segments) {
   return segments.map(normalizeSegment).sort().join("=");
 }
 
 // 直線を正規化：同一直線上で最も離れた2点を代表にする
-function normalizeLine(segment, points) {
+export function normalizeLine(segment, points) {
   const [AId, BId] = segment;
   const A = points[AId];
   const B = points[BId];
@@ -151,12 +151,12 @@ function normalizeLine(segment, points) {
 }
 
 // 平行関係を正規化
-function normalizeParallel(lines, points) {
+export function normalizeParallel(lines, points) {
   return lines.map(line => normalizeLine(line, points)).sort().join("=");
 }
 
 // 半直線の代表点を返す
-function normalizeRay(vertexId, endpointId, points) {
+export function normalizeRay(vertexId, endpointId, points) {
   const V = points[vertexId];
   const E = points[endpointId];
 
@@ -204,7 +204,7 @@ function normalizeRay(vertexId, endpointId, points) {
 }
 
 // 角を正規化
-function normalizeAngle(angle, points) {
+export function normalizeAngle(angle, points) {
   const [A, V, B] = angle;
   const ray1 = normalizeRay(V, A, points);
   const ray2 = normalizeRay(V, B, points);
@@ -213,7 +213,7 @@ function normalizeAngle(angle, points) {
 }
 
 // 等角のペアを正規化
-function normalizeEqualAnglePair(angles, points) {
+export function normalizeEqualAnglePair(angles, points) {
   return angles.map(angle => normalizeAngle(angle, points)).sort().join("=");
 }
 
@@ -241,7 +241,7 @@ function countTotalSteps(depIds, facts) {
   return visited.size;
 }
 
-function isAncestor(targetId, depIds, facts) {
+export function isAncestor(targetId, depIds, facts) {
   const visited = new Set();
   const stack = [...(depIds ?? [])];
   const factMap = new Map(facts.map(f => [f.id, f]));
@@ -1009,7 +1009,7 @@ function extractTriangleCongruenceFacts(
     }
   }
 
-    const checkSegEqual = (s1, s2) => {
+  const checkSegEqual = (s1, s2) => {
     const k1 = normalizeSegment(s1);
     const k2 = normalizeSegment(s2);
     if (k1 === k2) return { equal: true, deps: [], pair: [s1, s2], kind: "length" };
@@ -1188,21 +1188,21 @@ function extractTriangleCongruenceFacts(
           .map(it =>
             it.kind === "angle"
               ? {
-                  type: "equal_angle",
-                  angles: it.pair,
-                  conclusion: `∠${it.pair[0].join("")} = ∠${it.pair[1].join("")}`,
-                  reason: "等角関係の推移律より",
-                  rule: "等角関係の推移律",
-                  dependencies: it.deps
-                }
+                type: "equal_angle",
+                angles: it.pair,
+                conclusion: `∠${it.pair[0].join("")} = ∠${it.pair[1].join("")}`,
+                reason: "等角関係の推移律より",
+                rule: "等角関係の推移律",
+                dependencies: it.deps
+              }
               : {
-                  type: "equal_length",
-                  segments: it.pair,
-                  conclusion: `${it.pair[0].join("")} = ${it.pair[1].join("")}`,
-                  reason: "等長関係の推移律より",
-                  rule: "等長関係の推移律",
-                  dependencies: it.deps
-                }
+                type: "equal_length",
+                segments: it.pair,
+                conclusion: `${it.pair[0].join("")} = ${it.pair[1].join("")}`,
+                reason: "等長関係の推移律より",
+                rule: "等長関係の推移律",
+                dependencies: it.deps
+              }
           );
 
         seenCongruence.add(correspondenceKey);
@@ -1421,21 +1421,21 @@ function extractTriangleSimilarityFacts(
           .map(it =>
             it.kind === "angle"
               ? {
-                  type: "equal_angle",
-                  angles: it.pair,
-                  conclusion: `∠${it.pair[0].join("")} = ∠${it.pair[1].join("")}`,
-                  reason: "等角関係の推移律より",
-                  rule: "等角関係の推移律",
-                  dependencies: it.deps
-                }
+                type: "equal_angle",
+                angles: it.pair,
+                conclusion: `∠${it.pair[0].join("")} = ∠${it.pair[1].join("")}`,
+                reason: "等角関係の推移律より",
+                rule: "等角関係の推移律",
+                dependencies: it.deps
+              }
               : {
-                  type: "equal_length",
-                  segments: it.pair,
-                  conclusion: `${it.pair[0].join("")} = ${it.pair[1].join("")}`,
-                  reason: "等長関係の推移律より",
-                  rule: "等長関係の推移律",
-                  dependencies: it.deps
-                }
+                type: "equal_length",
+                segments: it.pair,
+                conclusion: `${it.pair[0].join("")} = ${it.pair[1].join("")}`,
+                reason: "等長関係の推移律より",
+                rule: "等長関係の推移律",
+                dependencies: it.deps
+              }
           );
 
         seenSimilarity.add(correspondenceKey);
@@ -1456,7 +1456,7 @@ function extractTriangleSimilarityFacts(
             ...sides2.map(pts => ({ points: pts, color: "#14B8A8" }))
           ]
         };
-        
+
 
         const derivedFacts = [];
         for (let idx = 0; idx < 3; idx++) {
@@ -2088,7 +2088,8 @@ function extractEqualLengthResults(facts) {
     const segments = fact.segments;
     if (!Array.isArray(segments) || segments.length !== 2) continue;
 
-    const key = normalizeEqualLength(segments);
+    const triKey = fact.triangle ? [...fact.triangle].sort().join("") : "";
+    const key = `${normalizeEqualLength(segments)}|${fact.source ?? ""}|${fact.rule ?? ""}|${triKey}`;
     if (seen.has(key)) continue;
     seen.add(key);
 
@@ -2116,6 +2117,8 @@ function extractEqualLengthResults(facts) {
     results.push({
       type: "equal_length",
       segments,
+      triangle: fact.triangle,
+      equalAngles: fact.equalAngles,
       conclusion: `${segment1.join("")} = ${segment2.join("")}`,
       reason,
       rule: fact.rule ?? (fact.source === "radius_equality" ? "円の半径" : "等長関係"),
@@ -2586,6 +2589,7 @@ function extractAngleRelationResults(facts) {
     results.push({
       type: "angle_relation",
       angles: fact.angles,
+      chord: fact.chord,
       dependencies: fact.id ? [fact.id] : [],
       conclusion: `∠${central.join("")} = 2∠${inscribed.join("")}`,
       reason: `弦 ${fact.chord.join("")} に対する中心角と円周角の関係より`,
@@ -3036,7 +3040,9 @@ function extractEqualAngleResults(facts, points) {
       continue;
     }
 
-    const key = normalizeEqualAnglePair(fact.angles, points);
+
+    const triKey = fact.triangle ? [...fact.triangle].sort().join("") : "";
+    const key = `${normalizeEqualAnglePair(fact.angles, points)}|${fact.source ?? ""}|${fact.rule ?? ""}|${triKey}`;
     if (seen.has(key)) continue;
     seen.add(key);
 
@@ -3106,7 +3112,14 @@ function extractEqualAngleResults(facts, points) {
       type: "equal_angle",
       source: fact.source,
       angles: fact.angles,
+      arc: fact.arc,
+      arcs: fact.arcs,
+      parallelSegments: fact.parallelSegments,
+      triangle: fact.triangle,
+      equalSegments: fact.equalSegments,
       conclusion: `∠${a.join("")} = ∠${b.join("")}`,
+      chord: fact.chord,
+      source: fact.source,
       reason,
       rule:
         fact.rule ??
@@ -3235,7 +3248,7 @@ function extractParallelResults(facts, points) {
       continue;
     }
 
-    const key = normalizeParallel(lines, points);
+    const key = `${normalizeParallel(lines, points)}|${fact.source ?? ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
 
@@ -3258,10 +3271,12 @@ function extractParallelResults(facts, points) {
       numericId: fact.numericId,
       dependencies: fact.dependencies ?? [],
       type: "parallel",
+      source: fact.source,
+      equalAngles: fact.equalAngles,
       lines,
       conclusion: `${line1.join("")} ∥ ${line2.join("")}`,
       reason,
-      rule: "平行関係",
+      rule: fact.rule ?? "平行関係",
       highlightSegments: [
         { points: line1, color: "#3B82F6" },
         { points: line2, color: "#14B8A8" }
@@ -3469,6 +3484,92 @@ function extractParallelTransitivityResults(facts, points) {
   return results;
 }
 
+// 錯角・同位角が等しい => 2直線は平行（平行線になる条件）を抽出
+function extractParallelFromAnglesFacts(geometry, points, facts) {
+  const results = [];
+  const seen = new Set();
+
+  // 2つの線分（方向ベクトル）が同一直線上（平行または一致）かチェック（誤差1e-5許容）
+  const areCollinearDirs = (seg1, seg2) => {
+    const pA = points[seg1[0]], pB = points[seg1[1]];
+    const pC = points[seg2[0]], pD = points[seg2[1]];
+    if (!pA || !pB || !pC || !pD) return false;
+    const dx1 = pB.x - pA.x, dy1 = pB.y - pA.y;
+    const dx2 = pD.x - pC.x, dy2 = pD.y - pC.y;
+    const lenProd = Math.hypot(dx1, dy1) * Math.hypot(dx2, dy2);
+    if (lenProd <= EPSILON) return false;
+    return Math.abs(dx1 * dy2 - dy1 * dx2) / lenProd <= 1e-5;
+  };
+
+  for (const fact of facts) {
+    if (fact.type !== "equal_angle" || !Array.isArray(fact.angles) || fact.angles.length !== 2) {
+      continue;
+    }
+
+    const [ang1, ang2] = fact.angles;
+    const [A, V1, B] = ang1;
+    const [C, V2, D] = ang2;
+    if (!points[V1] || !points[V2] || V1 === V2) continue;
+
+    const transSeg = [V1, V2];
+    const sides1 = [[A, V1], [B, V1]];
+    const sides2 = [[C, V2], [D, V2]];
+
+    for (let i = 0; i < 2; i++) {
+      const tSide1 = sides1[i];
+      const pSide1 = sides1[1 - i];
+      if (!areCollinearDirs(tSide1, transSeg)) continue;
+
+      for (let j = 0; j < 2; j++) {
+        const tSide2 = sides2[j];
+        const pSide2 = sides2[1 - j];
+        if (!areCollinearDirs(tSide2, transSeg)) continue;
+
+        // 平行候補の2辺が幾何学的に平行か確認
+        if (!areCollinearDirs(pSide1, pSide2)) continue;
+
+        const P1 = points[pSide1[0]];
+        const Q1 = points[V1];
+        const P2 = points[pSide2[0]];
+        const Q2 = points[V2];
+        if (!P1 || !Q1 || !P2 || !Q2) continue;
+
+        const cross = (u, v, w) => (v.x - u.x) * (w.y - u.y) - (v.y - u.y) * (w.x - u.x);
+        const side1Sign = Math.sign(cross(Q1, Q2, P1));
+        const side2Sign = Math.sign(cross(Q1, Q2, P2));
+        if (side1Sign === 0 || side2Sign === 0) continue;
+
+        const isAlternate = side1Sign !== side2Sign;
+        const kindLabel = isAlternate ? "錯角" : "同位角";
+
+        // ユーザーの入力した線分名（pSide1, pSide2）をそのまま使い、正規化キーで重複管理
+        const key = normalizeParallel([pSide1, pSide2], points);
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        results.push({
+          type: "parallel",
+          source: isAlternate ? "alternate_angles_converse" : "corresponding_angles_converse",
+          lines: [pSide1, pSide2],
+          equalAngles: [ang1, ang2],
+          dependencies: fact.id ? [fact.id] : [],
+          conclusion: `${pSide1.join("")} ∥ ${pSide2.join("")}`,
+          reason: `∠${ang1.join("")} = ∠${ang2.join("")} より、${kindLabel}が等しいので2直線は平行である`,
+          rule: "平行線になる条件",
+          highlightSegments: [
+            { points: pSide1, color: "#3B82F6" },
+            { points: pSide2, color: "#14B8A8" }
+          ]
+        });
+      }
+    }
+  }
+
+  return results;
+}
+
+
+
 
 // ========================================
 // 式の組み合わせ推論（角度・線分とも根拠IDを完全追跡）
@@ -3590,7 +3691,7 @@ function deduceAngleEquations(
       addNewEqualAngle(
         k1,
         k2,
-        `∠${a1} = 90°、∠${a2} = 90° より、どちらも直角で等しい`,
+        `∠${a1} = 90°、∠${a2} = 90° より、どちらも直角で等しいので`,
         "直角の等しさ",
         deps
       );
@@ -3713,17 +3814,17 @@ function deduceAngleEquations(
       }
 
       if (iDeps.length >= 2 && newFacts.length > 0) {
-          newFacts.at(-1).bridgeEqualities = [
-            {
-              type: "equal_angle",
-              angles: [keyToAngle.get(r1.iKey), keyToAngle.get(r2.iKey)],
-              conclusion: `∠${i1Name} = ∠${i2Name}`,
-              reason: "等角関係の推移律より",
-              rule: "等角関係の推移律",
-              dependencies: iDeps
-            }
-          ];
-        }
+        newFacts.at(-1).bridgeEqualities = [
+          {
+            type: "equal_angle",
+            angles: [keyToAngle.get(r1.iKey), keyToAngle.get(r2.iKey)],
+            conclusion: `∠${i1Name} = ∠${i2Name}`,
+            reason: "等角関係の推移律より",
+            rule: "等角関係の推移律",
+            dependencies: iDeps
+          }
+        ];
+      }
     }
   }
 
@@ -4131,11 +4232,11 @@ export function buildProofPath(allResults, goal, points) {
             (s.type === "equal_angle" &&
               bridge.type === "equal_angle" &&
               normalizeEqualAnglePair(s.angles, points) ===
-                normalizeEqualAnglePair(bridge.angles, points)) ||
+              normalizeEqualAnglePair(bridge.angles, points)) ||
             (s.type === "equal_length" &&
               bridge.type === "equal_length" &&
               normalizeEqualLength(s.segments) ===
-                normalizeEqualLength(bridge.segments))
+              normalizeEqualLength(bridge.segments))
         );
 
 
@@ -4463,7 +4564,10 @@ export function runInference(geometry, dynamicValues = {}) {
     if (appendNewFacts(extractEqualAngleTransitivityResults(facts, points))) changed = true;
     if (appendNewFacts(extractParallelTransitivityResults(facts, points))) changed = true;
 
-    // 1. 平行線からの錯角・同位角（平行線のfact.idが内部で自動付与済み）
+
+    // 1. 平行線関係（平行線のfact.idが内部で自動付与済み）
+    if (appendNewFacts(extractParallelFromAnglesFacts(geometry, points, facts))) changed = true;
+
     if (appendNewFacts(extractAlternateAngleFacts(geometry, points, facts))) changed = true;
     if (appendNewFacts(extractCorrespondingAngleFacts(geometry, points, facts))) changed = true;
 
@@ -4551,7 +4655,9 @@ export function runInference(geometry, dynamicValues = {}) {
     const orig = facts.find(
       f =>
         f.type === "equal_length" &&
-        normalizeEqualLength(f.segments) === normalizeEqualLength(r.segments)
+        normalizeEqualLength(f.segments) === normalizeEqualLength(r.segments) &&
+        (f.source ?? "") === (r.source ?? "") &&
+        JSON.stringify(f.triangle ?? null) === JSON.stringify(r.triangle ?? null)
     );
     return orig
       ? {
@@ -4559,7 +4665,9 @@ export function runInference(geometry, dynamicValues = {}) {
         id: orig.id,
         numericId: orig.numericId,
         dependencies: orig.dependencies,
-        bridgeEqualities: orig.bridgeEqualities // ★追加
+        bridgeEqualities: orig.bridgeEqualities, // ★追加
+        triangle: orig.triangle,
+        equalAngles: orig.equalAngles
       }
       : assignId(r);
   });
@@ -4568,7 +4676,9 @@ export function runInference(geometry, dynamicValues = {}) {
     const orig = facts.find(
       f =>
         f.type === "equal_angle" &&
-        normalizeEqualAnglePair(f.angles, points) === normalizeEqualAnglePair(r.angles, points)
+        normalizeEqualAnglePair(f.angles, points) === normalizeEqualAnglePair(r.angles, points) &&
+        (f.source ?? "") === (r.source ?? "") &&
+        JSON.stringify(f.triangle ?? null) === JSON.stringify(r.triangle ?? null)
     );
     return orig
       ? {
@@ -4576,7 +4686,12 @@ export function runInference(geometry, dynamicValues = {}) {
         id: orig.id,
         numericId: orig.numericId,
         dependencies: orig.dependencies,
-        bridgeEqualities: orig.bridgeEqualities // ★追加
+        bridgeEqualities: orig.bridgeEqualities, // ★追加
+        arc: orig.arc,
+        arcs: orig.arcs,
+        parallelSegments: orig.parallelSegments,
+        triangle: orig.triangle,
+        equalSegments: orig.equalSegments
       }
       : assignId(r);
   });

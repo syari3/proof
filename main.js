@@ -40,7 +40,217 @@ let activeHighlightRightAngles = null;
 let activeHighlightParallelLines = null;
 let activeHighlightEqualSegments = null;
 
+let manualMarks = []; // { id, type: "segment"|"angle"|"arc", points: [...], color }
+let previewMark = null; // ★追加：ドラッグ中のリアルタイムプレビュー用
+let markUndoStack = []; // ★追加：元に戻す用の履歴配列
+let markRedoStack = []; // ★追加：やり直す用の履歴配列
+
+// 現在のSVGハイライト（青・緑）と調和しつつ見分けやすい、洗練されたマーカー風6色パレット
+export const MARK_COLORS = [
+  { id: "coral", label: "コーラル", hex: "#F43F5E" },
+  { id: "orange", label: "オレンジ", hex: "#F97316" },
+  { id: "mustard", label: "マスタード", hex: "#EAB308" },
+  { id: "rose", label: "ローズ", hex: "#D946EF" },
+  { id: "lavender", label: "ラベンダー", hex: "#8B5CF6" },
+  { id: "slate", label: "スレート", hex: "#64748B" }
+];
+
+
 const SVG_NS = "http://www.w3.org/2000/svg";
+
+// 現在のマーク状態を履歴に保存（変更直前に呼ぶ）
+function pushMarkHistory() {
+  markUndoStack.push(structuredClone(manualMarks));
+  if (markUndoStack.length > 50) markUndoStack.shift(); // 最大50手まで保持
+  markRedoStack = []; // 新しい操作をしたらRedo履歴はクリア
+}
+
+function undoManualMark() {
+  if (markUndoStack.length === 0) return;
+  markRedoStack.push(structuredClone(manualMarks));
+  manualMarks = markUndoStack.pop();
+  previewMark = null;
+  drawGeometry();
+  if (proofBuilder) proofBuilder.render();
+}
+
+function redoManualMark() {
+  if (markRedoStack.length === 0) return;
+  markUndoStack.push(structuredClone(manualMarks));
+  manualMarks = markRedoStack.pop();
+  previewMark = null;
+  drawGeometry();
+  if (proofBuilder) proofBuilder.render();
+}
+
+
+function renderManualMarks(points) {
+  const existing = document.getElementById("manualMarksLayer");
+  if (existing) existing.remove();
+  const allMarks = [...manualMarks, ...(previewMark ? [{ ...previewMark, isPreview: true }] : [])];
+  if (!allMarks.length || !currentGeometry) return;
+
+  const group = document.createElementNS(SVG_NS, "g");
+  group.setAttribute("id", "manualMarksLayer");
+  group.setAttribute("pointer-events", "none");
+
+  const parallelRefDirs = new Map();
+
+  for (const mark of allMarks) {
+    if (mark.type === "segment") {
+      const [A, B] = mark.points;
+      if (!points[A] || !points[B]) continue;
+      const line = document.createElementNS(SVG_NS, "line");
+      line.setAttribute("x1", points[A].x);
+      line.setAttribute("y1", points[A].y);
+      line.setAttribute("x2", points[B].x);
+      line.setAttribute("y2", points[B].y);
+      line.setAttribute("stroke", mark.color);
+      line.setAttribute("stroke-width", mark.isPreview ? "6" : "5");
+      line.setAttribute("stroke-linecap", "round");
+      line.setAttribute("opacity", mark.isPreview ? "0.45" : "0.68");
+      if (mark.isPreview) {
+        line.setAttribute("stroke-dasharray", "6 4");
+      }
+      group.appendChild(line);
+    } else if (mark.type === "angle") {
+      // （既存の angle 描画処理そのまま）
+      const [A, B, C] = mark.points;
+      if (!points[A] || !points[B] || !points[C]) continue;
+      const vertex = points[B];
+      const radius = 24;
+      const angleA = Math.atan2(points[A].y - vertex.y, points[A].x - vertex.x);
+      const angleC = Math.atan2(points[C].y - vertex.y, points[C].x - vertex.x);
+      let delta = angleC - angleA;
+      while (delta <= -Math.PI) delta += 2 * Math.PI;
+      while (delta > Math.PI) delta -= 2 * Math.PI;
+
+      const start = { x: vertex.x + radius * Math.cos(angleA), y: vertex.y + radius * Math.sin(angleA) };
+      const end = { x: vertex.x + radius * Math.cos(angleA + delta), y: vertex.y + radius * Math.sin(angleA + delta) };
+      const sweep = delta >= 0 ? 1 : 0;
+
+      const wedge = document.createElementNS(SVG_NS, "path");
+      wedge.setAttribute("d", `M ${vertex.x} ${vertex.y} L ${start.x} ${start.y} A ${radius} ${radius} 0 0 ${sweep} ${end.x} ${end.y} Z`);
+      wedge.setAttribute("fill", mark.color);
+      wedge.setAttribute("fill-opacity", mark.isPreview ? "0.18" : "0.28");
+      wedge.setAttribute("stroke", mark.color);
+      wedge.setAttribute("stroke-width", "2");
+      if (mark.isPreview) {
+        wedge.setAttribute("stroke-dasharray", "4 3");
+      }
+      group.appendChild(wedge);
+
+    } else if (mark.type === "arc") {
+      // （既存の arc 描画処理そのまま）
+      const [A, B] = mark.points;
+      const circleData = currentGeometry?.circles?.circle_O;
+      const center = circleData ? points[circleData.center] : null;
+      if (!points[A] || !points[B] || !center || !circleData) continue;
+
+      const r = circleData.radius;
+      const a1 = Math.atan2(points[A].y - center.y, points[A].x - center.x);
+      const a2 = Math.atan2(points[B].y - center.y, points[B].x - center.x);
+      let delta = a2 - a1;
+      while (delta <= -Math.PI) delta += 2 * Math.PI;
+      while (delta > Math.PI) delta -= 2 * Math.PI;
+
+      const sx = center.x + r * Math.cos(a1);
+      const sy = center.y + r * Math.sin(a1);
+      const ex = center.x + r * Math.cos(a1 + delta);
+      const ey = center.y + r * Math.sin(a1 + delta);
+      const sweep = delta >= 0 ? 1 : 0;
+
+      const arcPath = document.createElementNS(SVG_NS, "path");
+      arcPath.setAttribute("d", `M ${sx} ${sy} A ${r} ${r} 0 0 ${sweep} ${ex} ${ey}`);
+      arcPath.setAttribute("fill", "none");
+      arcPath.setAttribute("stroke", mark.color);
+      arcPath.setAttribute("stroke-width", mark.isPreview ? "6" : "5");
+      arcPath.setAttribute("stroke-linecap", "round");
+      arcPath.setAttribute("opacity", mark.isPreview ? "0.45" : "0.75");
+      if (mark.isPreview) {
+        arcPath.setAttribute("stroke-dasharray", "6 4");
+      }
+      group.appendChild(arcPath);
+
+    } else if (mark.type === "parallel1" || mark.type === "parallel2") {
+      const [A, B] = mark.points;
+      if (!points[A] || !points[B]) continue;
+
+      const P = points[A];
+      const Q = points[B];
+      const dx = Q.x - P.x;
+      const dy = Q.y - P.y;
+      const len = Math.hypot(dx, dy);
+      if (len <= 1e-8) continue;
+
+      let ux = dx / len;
+      let uy = dy / len;
+
+      // ★同じ種類（> か >>）かつ同じ色のグループで基準方向を統一
+      const groupKey = `${mark.type}:${mark.color}`;
+      if (!parallelRefDirs.has(groupKey)) {
+        // 1本目は「右向き（ux > 0）、真縦なら下向き（uy > 0）」をデフォルトの基準にすると見やすい
+        if (ux < -1e-6 || (Math.abs(ux) <= 1e-6 && uy < 0)) {
+          ux = -ux;
+          uy = -uy;
+        }
+        parallelRefDirs.set(groupKey, { ux, uy });
+      } else {
+        // 2本目以降は1本目の基準方向と同じ向き（内積 >= 0）に揃える
+        const ref = parallelRefDirs.get(groupKey);
+        if (ux * ref.ux + uy * ref.uy < 0) {
+          ux = -ux;
+          uy = -uy;
+        }
+      }
+
+      const nx = -uy;
+      const ny = ux;
+
+      const cx = (P.x + Q.x) / 2;
+      const cy = (P.y + Q.y) / 2;
+      const apexOffset = 5;
+      const offsets = mark.type === "parallel2" ? [-5, 5] : [0];
+
+      for (const off of offsets) {
+        const ox = cx + ux * off;
+        const oy = cy + uy * off;
+
+        const tipX = ox + ux * apexOffset;
+        const tipY = oy + uy * apexOffset;
+        const baseX = ox - ux * apexOffset;
+        const baseY = oy - uy * apexOffset;
+
+        const upperX = baseX + nx * apexOffset;
+        const upperY = baseY + ny * apexOffset;
+        const lowerX = baseX - nx * apexOffset;
+        const lowerY = baseY - ny * apexOffset;
+
+        for (const [start, end] of [
+          [[upperX, upperY], [tipX, tipY]],
+          [[tipX, tipY], [lowerX, lowerY]]
+        ]) {
+          const line = document.createElementNS(SVG_NS, "line");
+          line.setAttribute("x1", start[0]);
+          line.setAttribute("y1", start[1]);
+          line.setAttribute("x2", end[0]);
+          line.setAttribute("y2", end[1]);
+          line.setAttribute("stroke", mark.color);
+          line.setAttribute("stroke-width", "3");
+          line.setAttribute("stroke-linecap", "round");
+          line.setAttribute("opacity", mark.isPreview ? "0.45" : "0.9");
+          if (mark.isPreview) {
+            line.setAttribute("stroke-dasharray", "3 2");
+          }
+          group.appendChild(line);
+        }
+      }
+    }
+  }
+
+  svg.appendChild(group);
+}
+
 
 // SVGにハイライトを重ねる
 function highlightSegments(
@@ -267,7 +477,7 @@ function highlightSegments(
       `A ${radius} ${radius} 0 0 ${sweep} ` +
       `${end.x} ${end.y} Z`;
 
-        // テーマに応じた色の設定
+    // テーマに応じた色の設定
     const isSecondary = angleDataItem.theme === "secondary";
     const baseColor = isSecondary ? "#14b8a6" : "#60a5fa";
     const animValues = isSecondary
@@ -654,6 +864,7 @@ function drawGeometry() {
       P: getParameter()
     }
   });
+  renderManualMarks(points);
 
   // 選択中の推論結果を再描画
   if (
@@ -695,6 +906,10 @@ async function loadGeometry(year) {
     activeHighlightRightAngles = null;
     activeHighlightParallelLines = null;
     activeHighlightEqualSegments = null;
+    manualMarks = [];
+    markUndoStack = [];
+    markRedoStack = [];
+
 
     currentGeometry = geometry;
 
@@ -717,7 +932,7 @@ async function loadGeometry(year) {
         : "none";
 
     drawGeometry();
-    updateProblemInfo(geometry); 
+    updateProblemInfo(geometry);
 
 
   } catch (error) {
@@ -889,25 +1104,25 @@ startInferenceButton.addEventListener("click", () => {
       activeHighlightAngles =
         result.type === "equal_angle" || result.type === "angle_relation"
           ? (result.angles ?? []).map((pts, index) => ({
-              points: pts,
-              showTick: result.type !== "angle_relation",
-              theme: isTwoColorAngle && index === 1 ? "secondary" : "primary"
-            }))
+            points: pts,
+            showTick: result.type !== "angle_relation",
+            theme: isTwoColorAngle && index === 1 ? "secondary" : "primary"
+          }))
           : result.type === "triangle_angle_sum" || result.type === "angle_addition" || result.type === "straight_angle_sum"
             ? (result.highlightAngles ?? []).map((angle) => ({
-                points: angle.points,
-                showTick: false,
-                theme: angle.theme ?? "primary"
-              }))
+              points: angle.points,
+              showTick: false,
+              theme: angle.theme ?? "primary"
+            }))
             : result.type === "triangle_exterior_angle_sum"
               ? [
-                  { points: result.exteriorAngle, showTick: false, theme: "secondary" },
-                  ...result.remoteAngles.map((angle) => ({
-                    points: angle,
-                    showTick: false,
-                    theme: "primary"
-                  }))
-                ]
+                { points: result.exteriorAngle, showTick: false, theme: "secondary" },
+                ...result.remoteAngles.map((angle) => ({
+                  points: angle,
+                  showTick: false,
+                  theme: "primary"
+                }))
+              ]
               : [];
 
       activeHighlightRightAngles =
@@ -986,7 +1201,7 @@ startInferenceButton.addEventListener("click", () => {
     }
     contentArea.appendChild(list);
 
-        // 模範解答の文章ボックスを追加
+    // 模範解答の文章ボックスを追加
     const proofText = formatProofText(proofSteps, currentGeometry.goal, points);
     if (proofText) {
       const answerBox = document.createElement("div");
@@ -1108,7 +1323,7 @@ function updateProblemInfo(geometry, meta = null) {
       dynText = `${cond.length1.join("")} = ${cond.length2.join("")}`;
     } else if (cond.type === "parallel") {
       dynText = `${cond.line1.join("")} ∥ ${cond.line2.join("")}`;
-    } else if (cond.type === "perpendicular") { 
+    } else if (cond.type === "perpendicular") {
       dynText = `${cond.line1.join("")} ⊥ ${cond.line2.join("")}`;
     }
   }
@@ -1139,12 +1354,19 @@ function updateProblemInfo(geometry, meta = null) {
   if (proofBuilder) {
     proofBuilder.reset();
   }
+
+  if (switchToSolveMode) {
+    switchToSolveMode();
+  }
 }
 
 
 if (generateProblemButton) {
   // ★変更：async () => にする
   generateProblemButton.addEventListener("click", async () => {
+    if (switchToSolveMode) {
+      switchToSolveMode();
+    }
     const difficulty = difficultySelect ? difficultySelect.value : "normal";
 
     // ★追加：生成中はボタンを無効化し、画面に「生成中」を表示する
@@ -1176,6 +1398,10 @@ if (generateProblemButton) {
       activeHighlightRightAngles = null;
       activeHighlightParallelLines = null;
       activeHighlightEqualSegments = null;
+      manualMarks = [];
+      markUndoStack = [];
+      markRedoStack = [];
+
 
       currentGeometry = generated.geometry;
 
@@ -1215,6 +1441,7 @@ const refreshLatestPoints = () => {
 };
 
 let syncAutoTabUI = null;
+let switchToSolveMode = null;
 
 function setupSelfSolveMode() {
   const rightPane = document.querySelector(".right-pane");
@@ -1244,6 +1471,69 @@ function setupSelfSolveMode() {
   proofBuilder = new ProofBuilderController({
     container: builderContainer,
     svgElement: svg,
+    markColors: MARK_COLORS,
+    getManualMarks: () => manualMarks,
+    canUndoMark: () => markUndoStack.length > 0,
+    canRedoMark: () => markRedoStack.length > 0,
+    onUndoMark: undoManualMark,
+    onRedoMark: redoManualMark,
+    onPreviewMark: (mark) => {
+      previewMark = mark;
+      drawGeometry();
+    },
+    onAddManualMark: (mark) => {
+      previewMark = null;
+      pushMarkHistory(); // ★追加直前に履歴を保存
+
+      const getMarkKey = (m) => {
+        if (m.type === "segment" || m.type === "arc") {
+          return `${m.type}:${[m.points[0], m.points[1]].sort().join("-")}`;
+        }
+        // parallel1 と parallel2 は同じ「平行記号グループ」として上書きする
+        if (m.type === "parallel1" || m.type === "parallel2") {
+          return `parallel:${[m.points[0], m.points[1]].sort().join("-")}`;
+        }
+        if (m.type === "angle") {
+          const [A, V, B] = m.points;
+          return `angle:${V}:${[A, B].sort().join("-")}`;
+        }
+        return `${m.type}:${m.points.join("-")}`;
+      };
+
+
+      const newKey = getMarkKey(mark);
+      manualMarks = manualMarks.filter((existing) => getMarkKey(existing) !== newKey);
+      manualMarks.push({ id: Date.now() + Math.random(), ...mark });
+      drawGeometry();
+    },
+    onEraseMarkById: (markId) => {
+      const idx = manualMarks.findIndex((m) => m.id === markId);
+      if (idx !== -1) {
+        pushMarkHistory(); // ★消去直前に履歴を保存
+        manualMarks.splice(idx, 1);
+        drawGeometry();
+        return true;
+      }
+      return false;
+    },
+    onEraseNearPoint: (pointId) => {
+      for (let i = manualMarks.length - 1; i >= 0; i--) {
+        if (manualMarks[i].points.includes(pointId)) {
+          pushMarkHistory(); // ★消去直前に履歴を保存
+          manualMarks.splice(i, 1);
+          drawGeometry();
+          return true;
+        }
+      }
+      return false;
+    },
+    onClearManualMarks: () => {
+      if (manualMarks.length === 0) return;
+      pushMarkHistory(); // ★全消去直前に履歴を保存（間違えて全消去しても戻せる！）
+      previewMark = null;
+      manualMarks = [];
+      drawGeometry();
+    },
     getState: () => {
       return {
         geometry: currentGeometry,
@@ -1251,18 +1541,18 @@ function setupSelfSolveMode() {
         parameter: getParameter()
       };
     },
-
     onHighlightChange: (hl) => {
       if (!hl) {
         activeHighlightSegments = null;
         activeHighlightAngles = null;
+        activeHighlightArcs = null;
         activeHighlightRightAngles = null;
       } else {
         activeHighlightSegments = hl.segments ?? [];
         activeHighlightAngles = hl.angles ?? [];
+        activeHighlightArcs = hl.arcs ?? [];
         activeHighlightRightAngles = hl.rightAngles ?? [];
       }
-      activeHighlightArcs = null;
       activeHighlightParallelLines = null;
       activeHighlightEqualSegments = null;
       drawGeometry();
@@ -1276,6 +1566,7 @@ function setupSelfSolveMode() {
     inferenceResults.style.display = "none";
     proofBuilder.render();
   };
+  switchToSolveMode = switchToSolve; 
 
   // タブの見た目と表示エリアだけを「推論モード」にする関数
   syncAutoTabUI = () => {

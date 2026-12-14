@@ -1571,18 +1571,26 @@ function findDynamicParameter(geometry) {
             const u = vec(V, get(a));
             const v = vec(V, get(b));
 
+            // ★追加：2点が重なって辺の長さが0になった場合は角を定義できないため null を返す
+            if (Math.hypot(u.x, u.y) < 1e-9 || Math.hypot(v.x, v.y) < 1e-9) {
+              return null;
+            }
+
             return Math.atan2(
               Math.abs(cross(u, v)),
               dot(u, v)
             );
           };
 
-          value =
-            Math.cos(angle(condition.angle1)) -
-            Math.cos(angle(condition.angle2));
+          const a1 = angle(condition.angle1);
+          const a2 = angle(condition.angle2);
+          if (a1 === null || a2 === null) return null;
+
+          value = Math.cos(a1) - Math.cos(a2);
 
           break;
         }
+
 
         case "equal_length": {
           const len = pair =>
@@ -1661,15 +1669,18 @@ function findDynamicParameter(geometry) {
     }
   }
 
-  const steps = 100;
+    const steps = 100;
   const roots = [];
+  const tMin = 1e-3;
+  const tMax = 1 - 1e-3;
 
   let previousT = null;
   let previousValue = null;
 
   for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
+    const t = tMin + (tMax - tMin) * (i / steps);
     const value = evaluate(t);
+
 
     if (value === null) {
       previousT = null;

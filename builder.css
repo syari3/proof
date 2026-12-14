@@ -264,3 +264,135 @@
   white-space: nowrap;
 }
 
+/* ========================================
+   清書プレビュー＆根拠スロット用追加スタイル
+   ======================================== */
+.builder-card.declaration-card {
+  background-color: #F0F9FF;
+  border-color: #BAE6FD;
+}
+
+.reason-detail-box {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  background-color: #F8FAFC;
+  border: 1px dashed #CBD5E1;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 0.84rem;
+}
+
+.omitted-badge {
+  font-size: 0.78rem;
+  color: #0369A1;
+  background-color: #E0F2FE;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+/* リアルタイム清書プレビュー */
+.live-proof-preview {
+  margin-top: 14px;
+  padding: 14px 16px;
+  background-color: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.live-proof-title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #0369A1;
+  margin-bottom: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.live-proof-body {
+  font-family: "Hiragino Mincho ProN", "Yu Mincho", serif;
+  font-size: 0.94rem;
+  line-height: 1.85;
+  color: #0F172A;
+  white-space: pre-wrap;
+  background-color: #FAFAFA;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid #F1F5F9;
+}
+
+/* ========================================
+   図形メモ（マーキング）ツールバー
+   ======================================== */
+.mark-toolbar {
+  background-color: #FFFBEB;
+  border: 1px solid #FDE68A;
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mark-tool-row,
+.mark-color-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mark-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #92400E;
+}
+
+.mark-tool-btn {
+  padding: 3px 8px;
+  min-height: auto;
+  font-size: 0.78rem;
+  background-color: #FFFFFF;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+}
+
+.mark-tool-btn.active {
+  background-color: #D97706;
+  color: #FFFFFF;
+  border-color: #B45309;
+}
+
+.mark-tool-btn.danger:hover {
+  background-color: #FEE2E2;
+  color: #DC2626;
+  border-color: #FCA5A5;
+}
+
+.color-swatch {
+  width: 20px;
+  height: 20px;
+  min-height: auto;
+  padding: 0;
+  border-radius: 999px;
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 0 0 1px #94A3B8;
+  cursor: pointer;
+}
+
+.color-swatch.selected {
+  transform: scale(1.18);
+  box-shadow: 0 0 0 2px #0F172A;
+}
+
+.mark-status {
+  font-size: 0.76rem;
+  color: #78350F;
+  margin-left: 4px;
+}

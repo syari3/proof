@@ -2,10 +2,10 @@ import { calculatePoints, findDynamicParameter } from "./renderer.js";
 import { runInference, buildProofPath } from "./inference.js";
 
 const DIFFICULTY_CONFIG = {
-    easy: { label: "簡単", minSteps: 4, maxSteps: 7, targetSteps: 6, maxAttempts: 1000 },
+    easy: { label: "簡単", minSteps: 5, maxSteps: 9, targetSteps: 7, maxAttempts: 1000 },
     normal: { label: "普通", minSteps: 8, maxSteps: 13, targetSteps: 10, maxAttempts: 2000 },
     hard: { label: "難", minSteps: 11, maxSteps: 16, targetSteps: 13, maxAttempts: 2000 },
-    very_hard: { label: "超難", minSteps: 15, maxSteps: 22, targetSteps: 17, maxAttempts: 2500 }
+    very_hard: { label: "超難", minSteps: 15, maxSteps: 30, targetSteps: 17, maxAttempts: 2500 }
 };
 // ※UI側が "super_hard" を渡してくる場合も動くようにエイリアスを追加
 DIFFICULTY_CONFIG.extreme = DIFFICULTY_CONFIG.very_hard;
@@ -46,10 +46,31 @@ function calcAngleRad(pts, [A, V, B]) {
     return diff;
 }
 
+// ★追加：最初にルーレットで「何の証明問題を作るか」を決定する
+const pickGoalCategory = (diff) => {
+    const r = Math.random();
+    if (diff === "easy") {
+        // 簡単：相似 50% / 辺の等しさ 50%
+        return r < 0.50 ? "similar" : "isosceles";
+    }
+    if (diff === "normal") {
+        // 普通：相似 60% / 合同 20% / 辺の等しさ 20%
+        if (r < 0.60) return "similar";
+        if (r < 0.80) return "congruent";
+        return "isosceles";
+    }
+    if (diff === "hard") {
+        // 難：相似 75% / 合同 25%
+        return r < 0.75 ? "similar" : "congruent";
+    }
+    // 超難：相似 80% / 合同 20%
+    return r < 0.80 ? "similar" : "congruent";
+};
+
 // ========================================
 // Step 1: 四角形の型（90%）または 中心Oの型（10%）＋ 1つの初期条件
 // ========================================
-function generateStep1Base(difficulty = "normal") {
+function generateStep1Base(difficulty = "normal", goalCategory = "similar") {
     const useCenterO = Math.random() < 0.1;
     const points = { O: { type: "fixed", x: 250, y: 200 } };
     const segments = [];
@@ -96,7 +117,11 @@ function generateStep1Base(difficulty = "normal") {
         addSegment(segments, "B", "C");
         addSegment(segments, "C", "D");
     } else {
-        const subPattern = pickRandom(["equal_chord", "parallel_chord", "angle_bisector", "equal_arc"]);
+        // ★修正：合同(congruent)が選ばれたときは、最初から等しい辺を持つパターンだけを抽選する
+        const patternPool = goalCategory === "congruent"
+            ? ["equal_chord", "equal_arc"]
+            : ["equal_chord", "parallel_chord", "angle_bisector", "equal_arc"];
+        const subPattern = pickRandom(patternPool);
         baseType = subPattern;
         points.A = { type: "on_circle", circle: "circle_O", angle: randomInt(75, 110) };
         points.B = { type: "on_circle", circle: "circle_O", angle: randomInt(195, 235) };
@@ -163,7 +188,7 @@ function generateStep1Base(difficulty = "normal") {
 // ========================================
 // Step 2: 自由パーツ合成ビルダー（型を固定せず未知の予想問題を生成）
 // ========================================
-function attachTargetTriangles(baseGeo, difficulty = "normal") {
+function attachTargetTriangles(baseGeo, difficulty = "normal", goalCategory = "similar") {
     const geo = structuredClone(baseGeo);
     const { points, segments } = geo;
 
@@ -190,6 +215,21 @@ function attachTargetTriangles(baseGeo, difficulty = "normal") {
 
     // 1. 円周上の4点(A,B,C,D)にランダムに対角線・辺を追加し、交点Eを作る
     const circlePts = ["A", "B", "C", "D"];
+    /*
+    if (geo.baseType === "double_condition_chord") {
+        // ★修正：AB ∥ CD のときは、円の内側で交わる対角線は AD と BC
+        addSegment(segments, "A", "D");
+        addSegment(segments, "B", "C");
+        if (Math.random() < 0.7) addSegment(segments, "B", "D");
+        points.E = { type: "intersection", line1: ["A", "D"], line2: ["B", "C"] };
+    } else {
+        addSegment(segments, "A", "C");
+        addSegment(segments, "B", "D");
+        if (Math.random() < 0.7) addSegment(segments, "A", "D");
+        if (Math.random() < 0.7) addSegment(segments, "B", "C");
+        points.E = { type: "intersection", line1: ["A", "C"], line2: ["B", "D"] };
+    }
+        */
     addSegment(segments, "A", "C");
     addSegment(segments, "B", "D");
     if (Math.random() < 0.7) addSegment(segments, "A", "D");
@@ -198,6 +238,7 @@ function attachTargetTriangles(baseGeo, difficulty = "normal") {
 
     const isVeryHard = difficulty === "very_hard" || difficulty === "super_hard" || difficulty === "extreme";
     const isHardOrAbove = difficulty === "hard" || isVeryHard;
+
 
     const step1CondCount = geo.baseType === "double_condition_chord" ? 2 : 1;
     const allowedGimmicks = (step1CondCount >= 2 && !isVeryHard)
@@ -259,7 +300,7 @@ function attachTargetTriangles(baseGeo, difficulty = "normal") {
                 }
             }
 
-            if (points.F && isValidGeometrySnapshot(geo, 0.5)) {
+            if (points.F && isValidGeometrySnapshot(geo, 0.5, true)) {
                 nextAux = "G";
                 break;
             } else {
@@ -288,16 +329,19 @@ function attachTargetTriangles(baseGeo, difficulty = "normal") {
             const tPt = targets[0];
             addSegment(segments, "P", tPt);
 
-            const crossSeg = pickRandom(
+            // ★修正：交点候補をシャッフルして、有効な交点 nextAux が作れる線分を優先して選ぶ
+            const crossCands = shuffle(
                 segments.filter(([x, y]) => x !== "P" && y !== "P" && x !== tPt && y !== tPt)
             );
-            if (crossSeg) {
+            for (const crossSeg of crossCands) {
                 points[nextAux] = { type: "intersection", line1: ["P", tPt], line2: crossSeg };
-                if (!isValidGeometrySnapshot(geo, 0.3) || !isValidGeometrySnapshot(geo, 0.7)) {
-                    delete points[nextAux];
+                if (isValidGeometrySnapshot(geo, 0.3, true) && isValidGeometrySnapshot(geo, 0.7, true)) {
+                    break;
                 }
+                delete points[nextAux];
             }
         }
+
     } else {
         const hostSeg = pickRandom(segments);
         points.P = { type: "dynamic_on_segment", segment: hostSeg };
@@ -314,7 +358,7 @@ function attachTargetTriangles(baseGeo, difficulty = "normal") {
             );
             if (crossSeg) {
                 points[nextAux] = { type: "intersection", line1: ["P", targetPt], line2: crossSeg };
-                if (!isValidGeometrySnapshot(geo, 0.3) || !isValidGeometrySnapshot(geo, 0.7)) {
+                if (!isValidGeometrySnapshot(geo, 0.3, true) || !isValidGeometrySnapshot(geo, 0.7, true)) {
                     delete points[nextAux];
                 }
             }
@@ -345,6 +389,40 @@ function isValidGeometrySnapshot(geo, t = 0.5, checkMinDist = false) {
         if (id !== "O" && Math.hypot(pt.x - O.x, pt.y - O.y) > radius + 5) return null;
     }
 
+    // 2点を通る直線上に中心 O が乗ってしまう（たまたま直径になる）ケースを除外
+    const explicitDiameters = new Set();
+    for (const [id, def] of Object.entries(geo.points ?? {})) {
+        if (def.type === "opposite_on_circle" && def.point) {
+            explicitDiameters.add([def.point, id].sort().join("-"));
+        }
+    }
+
+    // ★修正：仮想直線ではなく、実際に描画される線分（segments）だけをチェックする
+    for (const [id1, id2] of geo.segments ?? []) {
+        if (id1 === "O" || id2 === "O") continue;
+        if (explicitDiameters.has([id1, id2].sort().join("-"))) continue;
+
+        const p1 = pts[id1];
+        const p2 = pts[id2];
+        if (!p1 || !p2) continue;
+
+        const dx = p2.x - p1.x;
+        const dy = p2.y - p1.y;
+        const len = Math.hypot(dx, dy);
+        if (len < 1e-6) continue;
+
+        // 直線 p1-p2 と中心 O との距離を計算
+        const distToCenter = Math.abs(dx * (O.y - p1.y) - dy * (O.x - p1.x)) / len;
+
+        // O が線分 p1-p2 の内側（または極近傍）にあって直線上に乗っている場合はNG
+        const dot = (O.x - p1.x) * (O.x - p2.x) + (O.y - p1.y) * (O.y - p2.y);
+        if (distToCenter < 4.0 && dot <= 0) {
+            return null;
+        }
+    }
+
+
+
     // ★最終仕上げ時(checkMinDist === true)だけ点同士の重なりをチェックする
     if (checkMinDist) {
         const minDist = radius * 0.12;
@@ -365,10 +443,7 @@ function isValidGeometrySnapshot(geo, t = 0.5, checkMinDist = false) {
 // ========================================
 // Step 3: 目標三角形の切り出し＆「動点Pで変化する有効な条件A'」の抽出
 // ========================================
-// ========================================
-// Step 3: 目標三角形の切り出し＆「動点Pで変化する有効な条件A'」の抽出
-// ========================================
-function findValidDynamicConditions(geo, difficulty = "normal") {
+function findValidDynamicConditions(geo, difficulty = "normal", goalCategory = "similar") {
     const isVeryHard = difficulty === "very_hard" || difficulty === "super_hard" || difficulty === "extreme";
 
     const pts1 = isValidGeometrySnapshot(geo, 0.3);
@@ -429,8 +504,36 @@ function findValidDynamicConditions(geo, difficulty = "normal") {
     };
     const isAlwaysSimilar = (t1, t2) => isAlreadySimilarAt(pts1, t1, t2) && isAlreadySimilarAt(pts2, t1, t2);
 
-    // ★共通化：ある角とPに関係なく常に等しい別の角（円周角・対頂角・錯角など）を取得
+
+    // ★追加：常に二等辺三角形であるかを判定
+    const isAlwaysIsosceles = (tri) => {
+        const check = (pts) => {
+            const d12 = Math.hypot(pts[tri[0]].x - pts[tri[1]].x, pts[tri[0]].y - pts[tri[1]].y);
+            const d23 = Math.hypot(pts[tri[1]].x - pts[tri[2]].x, pts[tri[1]].y - pts[tri[2]].y);
+            const d31 = Math.hypot(pts[tri[2]].x - pts[tri[0]].x, pts[tri[2]].y - pts[tri[0]].y);
+            return Math.abs(d12 - d23) < 1e-3 || Math.abs(d23 - d31) < 1e-3 || Math.abs(d31 - d12) < 1e-3;
+        };
+        return check(pts1) && check(pts2);
+    };
+
+
+        // ★共通化：ある角とPに関係なく常に等しい別の角（円周角・対頂角・錯角など）を取得
+    // ※ただし「頂点が同じで半直線も同じ（同一直線上の別表記に過ぎない角）」はステップ数が増えないので除外！
     const normKey = ang => `${ang[1]}:${[ang[0], ang[2]].sort().join("")}`;
+    const isSameRayAngle = (pts, a1, a2) => {
+        if (a1[1] !== a2[1]) return false; // 頂点が違えば別の角（対頂角・円周角・錯角など）
+        const V = pts[a1[1]];
+        const u1 = { x: pts[a1[0]].x - V.x, y: pts[a1[0]].y - V.y };
+        const w1 = { x: pts[a1[2]].x - V.x, y: pts[a1[2]].y - V.y };
+        const u2 = { x: pts[a2[0]].x - V.x, y: pts[a2[0]].y - V.y };
+        const w2 = { x: pts[a2[2]].x - V.x, y: pts[a2[2]].y - V.y };
+        const sameDir = (p, q) => {
+            const lp = Math.hypot(p.x, p.y), lq = Math.hypot(q.x, q.y);
+            return lp > 1e-6 && lq > 1e-6 && (p.x * q.x + p.y * q.y) / (lp * lq) > 0.999;
+        };
+        return (sameDir(u1, u2) && sameDir(w1, w2)) || (sameDir(u1, w2) && sameDir(w1, u2));
+    };
+
     const getParaphrasedAngles = targetAng => {
         const list = [];
         const targetKey = normKey(targetAng);
@@ -442,6 +545,7 @@ function findValidDynamicConditions(geo, difficulty = "normal") {
             ];
             for (const c of cands) {
                 if (normKey(c) === targetKey) continue;
+                if (isSameRayAngle(pts1, targetAng, c)) continue; // ★偽の言い換えを除外！
                 const d03 = Math.abs(calcAngleRad(pts1, targetAng) - calcAngleRad(pts1, c));
                 const d07 = Math.abs(calcAngleRad(pts2, targetAng) - calcAngleRad(pts2, c));
                 if (d03 < 1e-5 && d07 < 1e-5) {
@@ -451,6 +555,7 @@ function findValidDynamicConditions(geo, difficulty = "normal") {
         }
         return list;
     };
+
 
     const isCirclePt = id => {
         const t = geo.points[id]?.type;
@@ -473,105 +578,244 @@ function findValidDynamicConditions(geo, difficulty = "normal") {
 
     const pTriList = triangles.filter(t => t.some(v => dynamicPtSet.has(v)));
 
-    for (const tri1 of shuffle(pTriList)) {
-        for (const rawTri2 of shuffle(triangles)) {
-            if ([...tri1].sort().join("") === [...rawTri2].sort().join("")) continue;
-            if (isAlwaysSimilar(tri1, rawTri2)) continue;
+    if (goalCategory === "similar") {
+        for (const tri1 of shuffle(pTriList)) {
+            for (const rawTri2 of shuffle(triangles)) {
+                if ([...tri1].sort().join("") === [...rawTri2].sort().join("")) continue;
+                if (isAlwaysSimilar(tri1, rawTri2)) continue;
+                if (isAlwaysIsosceles(tri1) && isAlwaysIsosceles(rawTri2)) continue;
 
-            if (difficulty === "hard" && [...tri1, ...rawTri2].every(id => isCirclePt(id))) {
-                continue;
-            }
-
-            const sharedVertices = tri1.filter(v => rawTri2.includes(v)).length;
-            if (sharedVertices >= 2 && difficulty === "hard") continue;
-
-            for (const tri2 of getPerms(rawTri2)) {
-                const angles1 = [[tri1[1], tri1[0], tri1[2]], [tri1[0], tri1[1], tri1[2]], [tri1[0], tri1[2], tri1[1]]];
-                const angles2 = [[tri2[1], tri2[0], tri2[2]], [tri2[0], tri2[1], tri2[2]], [tri2[0], tri2[2], tri2[1]]];
-
-                // 1. すでに「1組目の角」がPの位置に関係なく等しいか確認
-                let matchedIdx = -1;
-                for (let idx = 0; idx < 3; idx++) {
-                    const d03 = Math.abs(calcAngleRad(pts1, angles1[idx]) - calcAngleRad(pts1, angles2[idx]));
-                    const d07 = Math.abs(calcAngleRad(pts2, angles1[idx]) - calcAngleRad(pts2, angles2[idx]));
-                    if (d03 < 1e-5 && d07 < 1e-5) {
-                        matchedIdx = idx;
-                        break;
-                    }
+                if (difficulty === "hard" && [...tri1, ...rawTri2].every(id => isCirclePt(id))) {
+                    continue;
                 }
-                if (matchedIdx === -1) continue;
 
-                // 2. 残りの「2組目の角」を検証
-                for (let remIdx = 0; remIdx < 3; remIdx++) {
-                    if (remIdx === matchedIdx) continue;
-                    const m1 = angles1[remIdx];
-                    const m2 = angles2[remIdx];
+                const sharedVertices = tri1.filter(v => rawTri2.includes(v)).length;
+                if (sharedVertices >= 2 && difficulty === "hard") continue;
 
-                    const origDiff03 = calcAngleRad(pts1, m1) - calcAngleRad(pts1, m2);
-                    const origDiff07 = calcAngleRad(pts2, m1) - calcAngleRad(pts2, m2);
-                    if (Number.isNaN(origDiff03) || Number.isNaN(origDiff07)) continue;
-                    if (Math.abs(origDiff03 - origDiff07) < 0.02) continue;
+                for (const tri2 of getPerms(rawTri2)) {
+                    const angles1 = [[tri1[1], tri1[0], tri1[2]], [tri1[0], tri1[1], tri1[2]], [tri1[0], tri1[2], tri1[1]]];
+                    const angles2 = [[tri2[1], tri2[0], tri2[2]], [tri2[0], tri2[1], tri2[2]], [tri2[0], tri2[2], tri2[1]]];
 
-                    const para1 = getParaphrasedAngles(m1);
-                    const para2 = getParaphrasedAngles(m2);
+                    // 1. すでに「1組目の角」がPの位置に関係なく等しいか確認
+                    let matchedIdx = -1;
+                    for (let idx = 0; idx < 3; idx++) {
+                        const d03 = Math.abs(calcAngleRad(pts1, angles1[idx]) - calcAngleRad(pts1, angles2[idx]));
+                        const d07 = Math.abs(calcAngleRad(pts2, angles1[idx]) - calcAngleRad(pts2, angles2[idx]));
+                        if (d03 < 1e-5 && d07 < 1e-5) {
+                            matchedIdx = idx;
+                            break;
+                        }
+                    }
+                    if (matchedIdx === -1) continue;
 
-                    const twistedPairs = [
-                        ...para1.flatMap(p1 => para2.map(p2 => [p1, p2])),
-                        ...para1.map(p1 => [p1, m2]),
-                        ...para2.map(p2 => [m1, p2]),
-                        ...(difficulty === "easy" ? [[m1, m2]] : [])
-                    ];
+                    // 2. 残りの「2組目の角」を検証
+                    for (let remIdx = 0; remIdx < 3; remIdx++) {
+                        if (remIdx === matchedIdx) continue;
+                        const m1 = angles1[remIdx];
+                        const m2 = angles2[remIdx];
 
-                    for (const [p1, p2] of twistedPairs) {
-                        const diff03 = calcAngleRad(pts1, p1) - calcAngleRad(pts1, p2);
-                        const diff07 = calcAngleRad(pts2, p1) - calcAngleRad(pts2, p2);
-                        if (Number.isNaN(diff03) || Number.isNaN(diff07)) continue;
-                        if (Math.abs(diff03 - diff07) < 0.02) continue;
-                        if (diff03 * diff07 > 0) continue;
-                        if (Math.abs(diff03) < 1e-4 && Math.abs(diff07) < 1e-4) continue;
+                        const origDiff03 = calcAngleRad(pts1, m1) - calcAngleRad(pts1, m2);
+                        const origDiff07 = calcAngleRad(pts2, m1) - calcAngleRad(pts2, m2);
+                        if (Number.isNaN(origDiff03) || Number.isNaN(origDiff07)) continue;
+                        if (Math.abs(origDiff03 - origDiff07) < 0.02) continue;
 
-                        const sig = `${normKey(p1)}=${normKey(p2)}`;
-                        if (seen.has(sig)) continue;
-                        seen.add(sig);
+                        const para1 = getParaphrasedAngles(m1);
+                        const para2 = getParaphrasedAngles(m2);
 
-                        const isTwisted1 = normKey(p1) !== normKey(m1);
-                        const isTwisted2 = normKey(p2) !== normKey(m2);
-                        const twistCount = (isTwisted1 ? 1 : 0) + (isTwisted2 ? 1 : 0);
+                        const twistedPairs = [
+                            ...para1.flatMap(p1 => para2.map(p2 => [p1, p2])),
+                            ...para1.map(p1 => [p1, m2]),
+                            ...para2.map(p2 => [m1, p2]),
+                            ...(difficulty === "easy" ? [[m1, m2]] : [])
+                        ];
 
-                        angleConds.push({
-                            type: "equal_angle",
-                            angle1: p1,
-                            angle2: p2,
-                            solve_for: "P",
-                            solution: 0,
-                            _targetTriangles: [tri1, tri2],
-                            _kind: "angle",
-                            _twistCount: twistCount
-                        });
+                        for (const [p1, p2] of twistedPairs) {
+                            const diff03 = calcAngleRad(pts1, p1) - calcAngleRad(pts1, p2);
+                            const diff07 = calcAngleRad(pts2, p1) - calcAngleRad(pts2, p2);
+                            if (Number.isNaN(diff03) || Number.isNaN(diff07)) continue;
+                            if (Math.abs(diff03 - diff07) < 0.02) continue;
+                            if (diff03 * diff07 > 0) continue;
+                            if (Math.abs(diff03) < 1e-4 && Math.abs(diff07) < 1e-4) continue;
+
+                            const sig = `${normKey(p1)}=${normKey(p2)}`;
+                            if (seen.has(sig)) continue;
+                            seen.add(sig);
+
+                            const isTwisted1 = normKey(p1) !== normKey(m1);
+                            const isTwisted2 = normKey(p2) !== normKey(m2);
+                            const twistCount = (isTwisted1 ? 1 : 0) + (isTwisted2 ? 1 : 0);
+
+                            angleConds.push({
+                                type: "equal_angle",
+                                angle1: p1,
+                                angle2: p2,
+                                solve_for: "P",
+                                solution: 0,
+                                _targetTriangles: [tri1, tri2],
+                                _kind: "angle",
+                                _twistCount: twistCount
+                            });
+                        }
                     }
                 }
             }
         }
     }
 
-    // 合同（1辺両端角 or 2辺挟角）
     const congruenceConds = [];
-    if (difficulty === "hard" || isVeryHard) {
+    const isHardOrAbove = difficulty === "hard" || isVeryHard;
+    if (goalCategory === "congruent" && difficulty !== "easy") {
         const segLen = (pts, p, q) => Math.hypot(pts[p].x - pts[q].x, pts[p].y - pts[q].y);
 
+        // 0. 動点条件なし（t=0.3）の時点で「常に成り立っている結論」の集合を基準として取得
+        let baseConclusionSet = new Set();
+        try {
+            const baseGeoNoCond = { ...geo };
+            delete baseGeoNoCond.condition;
+            const baseInf = runInference(baseGeoNoCond, { P: 0.3 });
+            baseConclusionSet = new Set(baseInf.results.map(r => r.conclusion));
+        } catch {
+            // ベース推論に失敗した場合は空セットのまま続行
+        }
+
+        const minS = difficulty === "normal" ? 8 : (difficulty === "hard" ? 11 : 15);
+        const maxS = difficulty === "normal" ? 13 : (difficulty === "hard" ? 16 : 22);
+
         for (const tri1 of shuffle(pTriList)) {
+            if (congruenceConds.length >= 2) break; // ★高速化：有効な候補が2件見つかったら即終了
+
             for (const rawTri2 of shuffle(triangles)) {
+                if (congruenceConds.length >= 2) break;
                 if ([...tri1].sort().join("") === [...rawTri2].sort().join("")) continue;
-                if (isAlwaysSimilar(tri1, rawTri2)) continue;
-                if ([...tri1, ...rawTri2].every(id => isCirclePt(id))) continue;
+                if (isAlwaysIsosceles(tri1) && isAlwaysIsosceles(rawTri2)) continue;
+                if (isHardOrAbove && [...tri1, ...rawTri2].every(id => isCirclePt(id))) continue;
 
                 const sharedVertices = tri1.filter(v => rawTri2.includes(v)).length;
-                if (sharedVertices >= 2) continue;
+                if (sharedVertices >= 2 && isHardOrAbove) continue;
+
+                // ★新ルートA：もともと相似なペア（角は簡単に示せる）から、「辺が難しい」合同を作る！
+                if (isAlwaysSimilar(tri1, rawTri2)) {
+                    for (const tri2 of getPerms(rawTri2)) {
+                        const angles1 = [[tri1[1], tri1[0], tri1[2]], [tri1[0], tri1[1], tri1[2]], [tri1[0], tri1[2], tri1[1]]];
+                        const angles2 = [[tri2[1], tri2[0], tri2[2]], [tri2[0], tri2[1], tri2[2]], [tri2[0], tri2[2], tri2[1]]];
+
+                        // 頂点の対応順が3つの角すべてで一致しているか確認
+                        const isAligned = [0, 1, 2].every(idx => {
+                            const d03 = Math.abs(calcAngleRad(pts1, angles1[idx]) - calcAngleRad(pts1, angles2[idx]));
+                            const d07 = Math.abs(calcAngleRad(pts2, angles1[idx]) - calcAngleRad(pts2, angles2[idx]));
+                            return d03 < 1e-5 && d07 < 1e-5;
+                        });
+                        if (!isAligned) continue;
+
+                        const edges1 = [[tri1[0], tri1[1]], [tri1[1], tri1[2]], [tri1[2], tri1[0]]];
+                        const edges2 = [[tri2[0], tri2[1]], [tri2[1], tri2[2]], [tri2[2], tri2[0]]];
+
+                        for (let eIdx = 0; eIdx < 3; eIdx++) {
+                            const seg1 = edges1[eIdx];
+                            const seg2 = edges2[eIdx];
+                            const d03_len = segLen(pts1, ...seg1) - segLen(pts1, ...seg2);
+                            const d07_len = segLen(pts2, ...seg1) - segLen(pts2, ...seg2);
+                            if (Math.abs(d03_len - d07_len) < 2 || d03_len * d07_len > 0) continue;
+
+                            // 1. 直接「対応する1辺が等しい」という条件を与えて、合同になる位置 tSolved を確定
+                            const directLenCond = {
+                                type: "equal_length",
+                                length1: seg1,
+                                length2: seg2,
+                                solve_for: "P",
+                                solution: 0
+                            };
+                            const probeGeo = { ...geo, condition: directLenCond };
+                            let tSolved;
+                            try {
+                                tSolved = findDynamicParameter(probeGeo);
+                                if (tSolved < 0.1 || tSolved > 0.9) continue;
+                            } catch {
+                                continue;
+                            }
+                            if (!isValidGeometrySnapshot(probeGeo, tSolved)) continue;
+
+                            // 2. この位置で推論を回し、辺の等しさを導くための「新たな等角関係（二等辺の底角など）」や
+                            //    「別の等長関係（線分の和差など）」を逆算！
+                            let probeInf;
+                            try {
+                                probeInf = runInference(probeGeo, { P: tSolved });
+                            } catch {
+                                continue;
+                            }
+
+                            const triPairKey = [tri1, tri2].map(t => [...t].sort().join("")).sort().join("=");
+                            const newlyInferred = probeInf.results.filter(r =>
+                                (r.type === "equal_angle" || r.type === "equal_length") &&
+                                r.source !== "condition" &&
+                                !baseConclusionSet.has(r.conclusion)
+                            );
+
+                            for (const item of newlyInferred) {
+                                let reverseCond = null;
+                                if (item.type === "equal_angle" && Array.isArray(item.angles) && item.angles.length === 2) {
+                                    const [a1, a2] = item.angles;
+                                    const d03 = calcAngleRad(pts1, a1) - calcAngleRad(pts1, a2);
+                                    const d07 = calcAngleRad(pts2, a1) - calcAngleRad(pts2, a2);
+                                    if (Number.isNaN(d03) || Number.isNaN(d07) || Math.abs(d03 - d07) < 0.02 || d03 * d07 > 0) continue;
+                                    reverseCond = { type: "equal_angle", angle1: a1, angle2: a2, solve_for: "P", solution: 0 };
+                                } else if (item.type === "equal_length" && Array.isArray(item.segments) && item.segments.length === 2) {
+                                    const [s1, s2] = item.segments;
+                                    const d03 = segLen(pts1, ...s1) - segLen(pts1, ...s2);
+                                    const d07 = segLen(pts2, ...s1) - segLen(pts2, ...s2);
+                                    if (Math.abs(d03 - d07) < 2 || d03 * d07 > 0) continue;
+                                    reverseCond = { type: "equal_length", length1: s1, length2: s2, solve_for: "P", solution: 0 };
+                                }
+                                if (!reverseCond) continue;
+
+                                const sig = `REV_SIM_CONG:${triPairKey}|${item.conclusion}`;
+                                if (seen.has(sig)) continue;
+                                seen.add(sig);
+
+                                // 3. 逆算条件を仮定にしたとき、本当に合同まで証明でき、かつ目標ステップ数に収まるか検証！
+                                const verifyGeo = { ...geo, condition: reverseCond };
+                                try {
+                                    const revT = findDynamicParameter(verifyGeo);
+                                    if (Math.abs(revT - tSolved) > 1e-3) continue;
+
+                                    const revInf = runInference(verifyGeo, { P: revT });
+                                    const congFact = revInf.results.find(r => {
+                                        if (r.type !== "congruent_triangle") return false;
+                                        const rKey = r.triangles.map(t => [...t].sort().join("")).sort().join("=");
+                                        return rKey === triPairKey;
+                                    });
+                                    if (!congFact) continue;
+
+                                    const steps = buildProofPath(
+                                        revInf.results,
+                                        { type: "congruent_triangle", triangles: congFact.triangles },
+                                        revInf.points
+                                    );
+                                    if (!steps) continue;
+                                    if (!steps.some(s => s.source === "condition" || s.reason?.includes("設定条件") || s.reason?.includes("構築条件"))) continue;
+                                    if (steps.length < minS || steps.length > maxS) continue;
+
+                                    congruenceConds.push({
+                                        ...reverseCond,
+                                        _targetTriangles: congFact.triangles,
+                                        _kind: "congruence",
+                                        _twistCount: 2,
+                                        _exactSteps: steps.length
+                                    });
+                                } catch {
+                                    // 逆推論に失敗した候補はスキップ
+                                }
+                            }
+                        }
+                    }
+                    continue; // 相似ペアの処理はここで完了
+                }
 
                 for (const tri2 of getPerms(rawTri2)) {
                     const edges1 = [[tri1[0], tri1[1]], [tri1[1], tri1[2]], [tri1[2], tri1[0]]];
                     const edges2 = [[tri2[0], tri2[1]], [tri2[1], tri2[2]], [tri2[2], tri2[0]]];
 
+                    // 1. すでに長さが等しい1組の辺を探す
                     let eqEdgeIdx = -1;
                     for (let eIdx = 0; eIdx < 3; eIdx++) {
                         const l1_03 = segLen(pts1, ...edges1[eIdx]), l2_03 = segLen(pts1, ...edges2[eIdx]);
@@ -587,47 +831,29 @@ function findValidDynamicConditions(geo, difficulty = "normal") {
                     const angles2 = [[tri2[1], tri2[0], tri2[2]], [tri2[0], tri2[1], tri2[2]], [tri2[0], tri2[2], tri2[1]]];
                     const oppVertexIdx = (eqEdgeIdx + 2) % 3;
                     const [endA, endB] = [0, 1, 2].filter(i => i !== oppVertexIdx);
-                    // ★改善：合同の端角条件でも「ひねり（言い換え角）」を生成し、超難の手数を確実に稼ぐ
-                    const tryAddEndAngle = (alreadyIdx, targetIdx) => {
+
+                    // 2. 合同を成立させるための「直接の仮条件（directConds）」を収集
+                    const directConds = [];
+
+                    // パターンA：1辺両端角（片方の端角がすでに等しく、もう片方の端角を等しくする）
+                    const collectEndAngleDirect = (alreadyIdx, targetIdx) => {
                         const d03_a = Math.abs(calcAngleRad(pts1, angles1[alreadyIdx]) - calcAngleRad(pts1, angles2[alreadyIdx]));
                         const d07_a = Math.abs(calcAngleRad(pts2, angles1[alreadyIdx]) - calcAngleRad(pts2, angles2[alreadyIdx]));
                         if (d03_a > 1e-5 || d07_a > 1e-5) return;
+
                         const m1 = angles1[targetIdx];
                         const m2 = angles2[targetIdx];
-                        const origDiff03 = calcAngleRad(pts1, m1) - calcAngleRad(pts1, m2);
-                        const origDiff07 = calcAngleRad(pts2, m1) - calcAngleRad(pts2, m2);
-                        if (Number.isNaN(origDiff03) || Number.isNaN(origDiff07)) return;
-                        if (Math.abs(origDiff03 - origDiff07) < 0.02) return;
-                        const para1 = getParaphrasedAngles(m1);
-                        const para2 = getParaphrasedAngles(m2);
-                        const pairs = [
-                            ...para1.map(p1 => [p1, m2]),
-                            ...para2.map(p2 => [m1, p2]),
-                            ...(!isVeryHard ? [[m1, m2]] : []) // 超難ではひねりなしの合同は手数不足になりやすいので除外
-                        ];
-                        for (const [p1, p2] of pairs) {
-                            const diff03 = calcAngleRad(pts1, p1) - calcAngleRad(pts1, p2);
-                            const diff07 = calcAngleRad(pts2, p1) - calcAngleRad(pts2, p2);
-                            if (Number.isNaN(diff03) || Number.isNaN(diff07)) continue;
-                            if (Math.abs(diff03 - diff07) < 0.02 || diff03 * diff07 > 0) continue;
-                            const sig = `CONG_A:${normKey(p1)}=${normKey(p2)}`;
-                            if (seen.has(sig)) continue;
-                            seen.add(sig);
-                            const isTwisted = normKey(p1) !== normKey(m1) || normKey(p2) !== normKey(m2);
-                            congruenceConds.push({
-                                type: "equal_angle",
-                                angle1: p1,
-                                angle2: p2,
-                                solve_for: "P",
-                                solution: 0,
-                                _targetTriangles: [tri1, tri2],
-                                _kind: "congruence",
-                                _twistCount: isTwisted ? 1 : 0
-                            });
-                        }
+                        const diff03 = calcAngleRad(pts1, m1) - calcAngleRad(pts1, m2);
+                        const diff07 = calcAngleRad(pts2, m1) - calcAngleRad(pts2, m2);
+                        if (Number.isNaN(diff03) || Number.isNaN(diff07)) return;
+                        if (Math.abs(diff03 - diff07) < 0.02 || diff03 * diff07 > 0) return;
+
+                        directConds.push({ type: "equal_angle", angle1: m1, angle2: m2, solve_for: "P", solution: 0 });
                     };
-                    tryAddEndAngle(endA, endB);
-                    tryAddEndAngle(endB, endA);
+                    collectEndAngleDirect(endA, endB);
+                    collectEndAngleDirect(endB, endA);
+
+                    // パターンB：2辺挟角（挟む角がすでに等しく、もう1本の辺を等しくする）
                     for (const eIdx2 of [0, 1, 2]) {
                         if (eIdx2 === eqEdgeIdx) continue;
                         const sharedVIdx = [0, 1, 2].find(v => v !== (eqEdgeIdx + 2) % 3 && v !== (eIdx2 + 2) % 3);
@@ -635,70 +861,322 @@ function findValidDynamicConditions(geo, difficulty = "normal") {
                         const d03_ang = Math.abs(calcAngleRad(pts1, angles1[sharedVIdx]) - calcAngleRad(pts1, angles2[sharedVIdx]));
                         const d07_ang = Math.abs(calcAngleRad(pts2, angles1[sharedVIdx]) - calcAngleRad(pts2, angles2[sharedVIdx]));
                         if (d03_ang > 1e-5 || d07_ang > 1e-5) continue;
+
                         const seg1 = edges1[eIdx2];
                         const seg2 = edges2[eIdx2];
                         const d03_len = segLen(pts1, ...seg1) - segLen(pts1, ...seg2);
                         const d07_len = segLen(pts2, ...seg1) - segLen(pts2, ...seg2);
                         if (Math.abs(d03_len - d07_len) < 2 || d03_len * d07_len > 0) continue;
-                        const sig = `CONG_L:${seg1.join("")}=${seg2.join("")}`;
-                        if (seen.has(sig)) continue;
-                        seen.add(sig);
-                        congruenceConds.push({
-                            type: "equal_length",
-                            length1: seg1,
-                            length2: seg2,
-                            solve_for: "P",
-                            solution: 0,
-                            _targetTriangles: [tri1, tri2],
-                            _kind: "congruence",
-                            _twistCount: 0
-                        });
+
+                        directConds.push({ type: "equal_length", length1: seg1, length2: seg2, solve_for: "P", solution: 0 });
                     }
-                }
-            }
-        }
-    }
-    // 辺の等しさ条件（二等辺三角形の種）
-    const dynNode = [...dynamicPtSet].find(id => id !== "P" && id !== "O") ?? null;
-    const lengthProb = difficulty === "hard" || isVeryHard ? 0.8 : 0.45;
-    if (dynNode && pts2[dynNode] && Math.random() < lengthProb) {
-        for (const cPt of ["A", "B", "C", "D", "E"]) {
-            if (!isConnected(pts1, cPt, dynNode)) continue;
-            for (const otherPt of ["A", "B", "C", "D"]) {
-                if (otherPt === cPt || !isConnected(pts1, cPt, otherPt)) continue;
-                const d03 = Math.hypot(pts1[cPt].x - pts1[dynNode].x, pts1[cPt].y - pts1[dynNode].y) - Math.hypot(pts1[cPt].x - pts1[otherPt].x, pts1[cPt].y - pts1[otherPt].y);
-                const d07 = Math.hypot(pts2[cPt].x - pts2[dynNode].x, pts2[cPt].y - pts2[dynNode].y) - Math.hypot(pts2[cPt].x - pts2[otherPt].x, pts2[cPt].y - pts2[otherPt].y);
-                if (d03 * d07 <= 0 && Math.abs(d03 - d07) > 2) {
-                    const isosSet = new Set([cPt, otherPt, dynNode]);
-                    const candidateTris = triangles.filter(t => {
-                        const isSameAsIsos = t.every(v => isosSet.has(v));
-                        return !isSameAsIsos && (t.includes(dynNode) || t.includes("P") || t.includes("F") || t.includes("E"));
-                    });
-                    for (const t1 of shuffle(candidateTris).slice(0, 3)) {
-                        for (const t2 of shuffle(candidateTris).slice(0, 3)) {
-                            if ([...t1].sort().join("") === [...t2].sort().join("")) continue;
-                            if (isAlwaysSimilar(t1, t2)) continue;
-                            if ((difficulty === "hard" || isVeryHard) && [...t1, ...t2].every(id => isCirclePt(id))) continue;
-                            lengthConds.push({
-                                type: "equal_length",
-                                length1: [cPt, otherPt],
-                                length2: [cPt, dynNode],
+
+                    // 3. 各直接条件で合同を確定させ、推論エンジンから「新たに生まれた等角関係」を逆算！
+                    for (const dCond of directConds) {
+                        const probeGeo = { ...geo, condition: dCond };
+                        let tSolved;
+                        try {
+                            tSolved = findDynamicParameter(probeGeo);
+                            if (tSolved < 0.1 || tSolved > 0.9) continue;
+                        } catch {
+                            continue;
+                        }
+                        if (!isValidGeometrySnapshot(probeGeo, tSolved)) continue;
+
+                        let probeInf;
+                        try {
+                            probeInf = runInference(probeGeo, { P: tSolved });
+                        } catch {
+                            continue;
+                        }
+
+                        // 新たに導かれた equal_angle のうち、元の結論セットに無かったものだけを取得
+                        const newlyInferredAngles = probeInf.results.filter(r =>
+                            r.type === "equal_angle" &&
+                            r.source !== "condition" &&
+                            !baseConclusionSet.has(r.conclusion) &&
+                            Array.isArray(r.angles) &&
+                            r.angles.length === 2
+                        );
+
+                        const triPairKey = [tri1, tri2].map(t => [...t].sort().join("")).sort().join("=");
+
+                        for (const item of newlyInferredAngles) {
+                            const [candAng1, candAng2] = item.angles;
+
+                            const diff03 = calcAngleRad(pts1, candAng1) - calcAngleRad(pts1, candAng2);
+                            const diff07 = calcAngleRad(pts2, candAng1) - calcAngleRad(pts2, candAng2);
+                            if (Number.isNaN(diff03) || Number.isNaN(diff07)) continue;
+                            if (Math.abs(diff03 - diff07) < 0.02 || diff03 * diff07 > 0) continue;
+
+                            const sig = `REV_CONG:${triPairKey}|${normKey(candAng1)}=${normKey(candAng2)}`;
+                            if (seen.has(sig)) continue;
+                            seen.add(sig);
+
+                            // 4. この逆算条件を仮定にセットしたとき、本当に合同まで証明でき、かつ目標ステップ数に収まるか検証！
+                            const reverseCond = {
+                                type: "equal_angle",
+                                angle1: candAng1,
+                                angle2: candAng2,
                                 solve_for: "P",
-                                solution: 0,
-                                _targetTriangles: [t1, t2],
-                                _kind: "length",
-                                _twistCount: 0
-                            });
+                                solution: 0
+                            };
+                            const verifyGeo = { ...geo, condition: reverseCond };
+
+                            try {
+                                const revT = findDynamicParameter(verifyGeo);
+                                if (Math.abs(revT - tSolved) > 1e-3) continue;
+
+                                const revInf = runInference(verifyGeo, { P: revT });
+                                const congFact = revInf.results.find(r => {
+                                    if (r.type !== "congruent_triangle") return false;
+                                    const rKey = r.triangles.map(t => [...t].sort().join("")).sort().join("=");
+                                    return rKey === triPairKey;
+                                });
+                                if (!congFact) continue;
+
+                                const steps = buildProofPath(
+                                    revInf.results,
+                                    { type: "congruent_triangle", triangles: congFact.triangles },
+                                    revInf.points
+                                );
+                                if (!steps) continue;
+
+                                if (!steps.some(s => s.source === "condition" || s.reason?.includes("設定条件") || s.reason?.includes("構築条件"))) {
+                                    continue;
+                                }
+
+                                const minS = difficulty === "normal" ? 8 : (difficulty === "hard" ? 11 : 15);
+                                const maxS = difficulty === "normal" ? 13 : (difficulty === "hard" ? 16 : 22);
+                                if (steps.length < minS || steps.length > maxS) continue;
+
+                                congruenceConds.push({
+                                    ...reverseCond,
+                                    _targetTriangles: congFact.triangles,
+                                    _kind: "congruence",
+                                    _twistCount: 2,
+                                    _exactSteps: steps.length
+                                });
+                            } catch {
+                                // 逆推論に失敗した候補はスキップ
+                            }
                         }
                     }
                 }
             }
         }
     }
+
+
+    // ★新アルゴリズム：逆方向推論による二等辺三角形（辺の等しさ）条件の逆算
+    const isoscelesGoalConds = [];
+    if (goalCategory === "isosceles") {
+        // 辺の等しさ条件（二等辺三角形の種）
+        const dynNode = [...dynamicPtSet].find(id => id !== "P" && id !== "O") ?? null;
+        const lengthProb = difficulty === "hard" || isVeryHard ? 0.8 : 0.45;
+        if (dynNode && pts2[dynNode] && Math.random() < lengthProb) {
+            for (const cPt of ["A", "B", "C", "D", "E"]) {
+                if (!isConnected(pts1, cPt, dynNode)) continue;
+                for (const otherPt of ["A", "B", "C", "D"]) {
+                    if (otherPt === cPt || !isConnected(pts1, cPt, otherPt)) continue;
+                    const d03 = Math.hypot(pts1[cPt].x - pts1[dynNode].x, pts1[cPt].y - pts1[dynNode].y) - Math.hypot(pts1[cPt].x - pts1[otherPt].x, pts1[cPt].y - pts1[otherPt].y);
+                    const d07 = Math.hypot(pts2[cPt].x - pts2[dynNode].x, pts2[cPt].y - pts2[dynNode].y) - Math.hypot(pts2[cPt].x - pts2[otherPt].x, pts2[cPt].y - pts2[otherPt].y);
+                    if (d03 * d07 <= 0 && Math.abs(d03 - d07) > 2) {
+                        const isosSet = new Set([cPt, otherPt, dynNode]);
+                        const candidateTris = triangles.filter(t => {
+                            const isSameAsIsos = t.every(v => isosSet.has(v));
+                            return !isSameAsIsos && (t.includes(dynNode) || t.includes("P") || t.includes("F") || t.includes("E"));
+                        });
+                        for (const t1 of shuffle(candidateTris).slice(0, 3)) {
+                            for (const t2 of shuffle(candidateTris).slice(0, 3)) {
+                                if ([...t1].sort().join("") === [...t2].sort().join("")) continue;
+                                if (isAlwaysSimilar(t1, t2)) continue;
+                                if ((difficulty === "hard" || isVeryHard) && [...t1, ...t2].every(id => isCirclePt(id))) continue;
+                                isoscelesGoalConds.push({
+                                    type: "equal_length",
+                                    length1: [cPt, otherPt],
+                                    length2: [cPt, dynNode],
+                                    solve_for: "P",
+                                    solution: 0,
+                                    _targetTriangles: [t1, t2],
+                                    _kind: "length",
+                                    _twistCount: 0
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (difficulty === "easy" || difficulty === "normal") {
+            const segLen = (pts, p, q) => Math.hypot(pts[p].x - pts[q].x, pts[p].y - pts[q].y);
+
+            // 0. 動点条件なし（t=0.3）の時点で「常に成り立っている結論」の集合を基準として取得
+            let baseConclusionSet = new Set();
+            try {
+                const baseGeoNoCond = { ...geo };
+                delete baseGeoNoCond.condition;
+                const baseInf = runInference(baseGeoNoCond, { P: 0.3 });
+                baseConclusionSet = new Set(baseInf.results.map(r => r.conclusion));
+            } catch {
+                // ベース推論に失敗した場合は空セットのまま続行
+            }
+
+            for (const tri of shuffle(pTriList)) {
+                // 三角形の3つの内角を調べる
+                const triAngles = [
+                    [tri[1], tri[0], tri[2]],
+                    [tri[0], tri[1], tri[2]],
+                    [tri[0], tri[2], tri[1]]
+                ];
+
+                // 各角が「固定角（Pが動いても変わらない）」か「変化角（Pが動くと変わる）」かを判定
+                const fixedList = [];
+                const varList = [];
+                for (const ang of triAngles) {
+                    const a03 = calcAngleRad(pts1, ang);
+                    const a07 = calcAngleRad(pts2, ang);
+                    if (Number.isNaN(a03) || Number.isNaN(a07)) continue;
+                    if (Math.abs(a03 - a07) < 1e-4) {
+                        fixedList.push(ang);
+                    } else if (Math.abs(a03 - a07) > 0.03) {
+                        varList.push(ang);
+                    }
+                }
+
+                // 「固定角が1つ、変化角が2つ」のパターンだけをターゲットにする
+                if (fixedList.length !== 1 || varList.length !== 2) continue;
+
+                const fixedAng = fixedList[0];
+
+                // 2つの変化角それぞれについて、「変化角 ＝ 固定角」の直接条件を試す
+                for (const varAng of varList) {
+                    // この2つの角（fixedAng と varAng）が底角になるときの「頂角（共通の腕の交点）」を特定
+                    // 角 [A, V, B] の頂点は真ん中（index 1）
+                    const baseVertex1 = fixedAng[1];
+                    const baseVertex2 = varAng[1];
+                    const apexVertex = tri.find(v => v !== baseVertex1 && v !== baseVertex2);
+                    if (!apexVertex) continue;
+
+                    // 最初から（t=0.3 でも 0.7 でも）二等辺になっている場合は除外
+                    const lenDiff03 = Math.abs(segLen(pts1, apexVertex, baseVertex1) - segLen(pts1, apexVertex, baseVertex2));
+                    const lenDiff07 = Math.abs(segLen(pts2, apexVertex, baseVertex1) - segLen(pts2, apexVertex, baseVertex2));
+                    if (lenDiff03 < 1e-3 && lenDiff07 < 1e-3) continue;
+
+                    // 1. 直接的な条件「変化角 ＝ 固定角」を与えて、成り立つ位置 t を求める
+                    const directCond = {
+                        type: "equal_angle",
+                        angle1: varAng,
+                        angle2: fixedAng,
+                        solve_for: "P",
+                        solution: 0
+                    };
+                    const probeGeo = { ...geo, condition: directCond };
+
+                    let tSolved;
+                    try {
+                        tSolved = findDynamicParameter(probeGeo);
+                        if (tSolved < 0.1 || tSolved > 0.9) continue;
+                    } catch {
+                        continue; // 図形的に成り立たなければこの時点で終了
+                    }
+
+                    if (!isValidGeometrySnapshot(probeGeo, tSolved)) continue;
+
+                    // 2. この確定した図形で推論エンジンを回し、「新たに生まれた等角関係」をすべて抽出
+                    let probeInf;
+                    try {
+                        probeInf = runInference(probeGeo, { P: tSolved });
+                    } catch {
+                        continue;
+                    }
+
+                    // 新たに導かれた equal_angle のうち、元の結論セットに無かったものだけを取得
+                    const newlyInferredAngles = probeInf.results.filter(r =>
+                        r.type === "equal_angle" &&
+                        r.source !== "condition" &&
+                        !baseConclusionSet.has(r.conclusion) &&
+                        Array.isArray(r.angles) &&
+                        r.angles.length === 2
+                    );
+
+                    // 3. 見つけた新しい等角関係それぞれに「手間（ステップ数）の予測スコア」を付ける
+                    for (const item of newlyInferredAngles) {
+                        const [candAng1, candAng2] = item.angles;
+
+                        // t=0.3 と t=0.7 で変化して符号反転するか（動点Pの位置を一意に決められる条件か）チェック
+                        const diff03 = calcAngleRad(pts1, candAng1) - calcAngleRad(pts1, candAng2);
+                        const diff07 = calcAngleRad(pts2, candAng1) - calcAngleRad(pts2, candAng2);
+                        if (Number.isNaN(diff03) || Number.isNaN(diff07)) continue;
+                        if (Math.abs(diff03 - diff07) < 0.02 || diff03 * diff07 > 0) continue;
+
+                        const sig = `REV_ISOS:${[apexVertex, baseVertex1].sort().join("")}=${[apexVertex, baseVertex2].sort().join("")}|${normKey(candAng1)}=${normKey(candAng2)}`;
+                        if (seen.has(sig)) continue;
+                        seen.add(sig);
+
+                        // 4. その条件を「仮定」にセットしたとき、本当に二等辺三角形（apexVertex-base1 = apexVertex-base2）まで
+                        //    逆向きに証明が繋がるか（循環論法にならないか）＆ 実際のステップ数をその場で計測！
+                        const reverseCond = {
+                            type: "equal_angle",
+                            angle1: candAng1,
+                            angle2: candAng2,
+                            solve_for: "P",
+                            solution: 0
+                        };
+                        const verifyGeo = { ...geo, condition: reverseCond };
+
+                        try {
+                            const revT = findDynamicParameter(verifyGeo);
+                            if (Math.abs(revT - tSolved) > 1e-3) continue; // 別の位置に飛ぶ条件は除外
+
+                            const revInf = runInference(verifyGeo, { P: revT });
+                            const targetGoal = {
+                                type: "equal_length",
+                                segments: [[apexVertex, baseVertex1], [apexVertex, baseVertex2]]
+                            };
+                            const steps = buildProofPath(revInf.results, targetGoal, revInf.points);
+                            if (!steps) continue;
+
+                            // 構築条件（reverseCond）をちゃんと使っているか確認
+                            if (!steps.some(s => s.source === "condition" || s.reason?.includes("設定条件") || s.reason?.includes("構築条件"))) {
+                                continue;
+                            }
+
+                            // 実際のステップ数が目標範囲（easy: 5〜9, normal: 8〜13）に収まっていれば大成功！
+                            const minS = difficulty === "easy" ? 5 : 8;
+                            const maxS = difficulty === "easy" ? 9 : 13;
+                            if (steps.length < minS || steps.length > maxS) continue;
+
+                            isoscelesGoalConds.push({
+                                ...reverseCond,
+                                _targetGoal: targetGoal,
+                                _kind: "isosceles_goal",
+                                _twistCount: 2,
+                                _exactSteps: steps.length // ★すでに確定した実際のステップ数を記録！
+                            });
+                        } catch {
+                            // 逆推論に失敗した候補はスキップ
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+
     // 事前ステップ数予測スコアを計算
-    const allCandidates = [...congruenceConds, ...lengthConds, ...angleConds];
+    const allCandidates = [...congruenceConds, ...lengthConds, ...isoscelesGoalConds, ...angleConds];
     const scored = allCandidates.map(c => {
-        let estSteps = c._kind === "congruence" ? 11 : (c._kind === "length" ? 9 : 6);
+        if (typeof c._exactSteps === "number") {
+            return { cand: c, estSteps: c._exactSteps };
+        }
+        let estSteps =
+            c._kind === "congruence" ? 6 :
+                c._kind === "length" ? 9 :
+                    c._kind === "isosceles_goal" ? 5 : 6;
+        // （以下、既存の加算処理はそのまま）
+
         if (c._twistCount === 1) estSteps += 2;
         if (c._twistCount === 2) estSteps += 4;
         if (geo.baseType === "double_condition_chord") estSteps += 2;
@@ -707,9 +1185,9 @@ function findValidDynamicConditions(geo, difficulty = "normal") {
             ...(c.angle2 ?? []),
             ...(c.length1 ?? []),
             ...(c.length2 ?? []),
-            ...(c._targetTriangles ? c._targetTriangles.flat() : [])
+            ...(c._targetTriangles ? c._targetTriangles.flat() : []),
+            ...(c._targetGoal?.segments ? c._targetGoal.segments.flat() : [])
         ];
-        // ★改善：「E」だけの場合と、補助点「F / G」が実際に使われる場合を区別して加点
         if (involvedPts.some(id => id === "F" || id === "G")) {
             estSteps += 3;
         } else if (involvedPts.includes("E")) {
@@ -717,14 +1195,19 @@ function findValidDynamicConditions(geo, difficulty = "normal") {
         }
         return { cand: c, estSteps };
     });
-    // ★改善：超難(isVeryHard)は 15 ステップ以上に届く見込みが高い候補（minEst = 14）だけを厳選する
-    const minEst = difficulty === "easy" ? 4 : (isVeryHard ? 14 : (difficulty === "hard" ? 10 : 9));
-    const filtered = shuffle(scored)
-        .filter(item => item.estSteps >= minEst)
-        .sort((a, b) => (difficulty === "easy" ? a.estSteps - b.estSteps : b.estSteps - a.estSteps))
-        .map(item => item.cand);
-    const limit = isVeryHard ? 4 : (difficulty === "hard" ? 3 : 2);
+
+    const minEst = difficulty === "easy" ? 5 : (isVeryHard ? 14 : (difficulty === "hard" ? 10 : 7));
+    const validScored = shuffle(scored).filter(item => item.estSteps >= minEst);
+
+    const filtered = difficulty === "easy"
+        ? validScored.sort((a, b) => a.estSteps - b.estSteps).map(item => item.cand)
+        : validScored.sort((a, b) => b.estSteps - a.estSteps).map(item => item.cand);
+
+    const limit = (difficulty === "easy" || difficulty === "normal") ? 4 : (isVeryHard ? 4 : 3);
     return filtered.slice(0, limit);
+
+
+
 }
 
 // ========================================
@@ -861,6 +1344,7 @@ export async function generateTargetDrivenProblem(difficulty = "normal", onProgr
     let bestFallback = null;
     const isVeryHard = difficulty === "very_hard" || difficulty === "extreme" || difficulty === "super_hard";
     const isHardOrAbove = difficulty === "hard" || isVeryHard;
+    const goalCategory = pickGoalCategory(difficulty);
 
     // 原因調査用の統計カウンター
     const stats = {
@@ -874,6 +1358,8 @@ export async function generateTargetDrivenProblem(difficulty = "normal", onProgr
         noGoals_angle: 0,
         tested_length: 0,
         noGoals_length: 0,
+        tested_isosceles_goal: 0,
+        noGoals_isosceles_goal: 0,
         fail_step4_findParam: 0,
         fail_step4_snapshotT: 0,
         fail_step4_noGoals: 0,
@@ -881,23 +1367,29 @@ export async function generateTargetDrivenProblem(difficulty = "normal", onProgr
         fail_step4_stepCount: 0
     };
 
+    let lastYieldTime = performance.now();
+
+
     for (let attempt = 1; attempt <= config.maxAttempts; attempt++) {
-        // ★追加：10回ごとに一瞬だけブラウザに描画の時間を譲り、進捗を画面に伝える
-        if (attempt % 10 === 0) {
+        // 前回の画面更新から 50ms 経ったときだけHTMLに送る（約20fpsで滑らか＆高速）
+        const now = performance.now();
+        if (now - lastYieldTime >= 50) {
             if (onProgress) onProgress(attempt, config.maxAttempts);
             await new Promise(resolve => setTimeout(resolve, 0));
+            lastYieldTime = performance.now();
         }
-        
+
         stats.totalAttempts++;
-        const baseGeo = generateStep1Base(difficulty);
-        const targetGeo = attachTargetTriangles(baseGeo, difficulty);
+        const baseGeo = generateStep1Base(difficulty, goalCategory);
+        const targetGeo = attachTargetTriangles(baseGeo, difficulty, goalCategory);
 
         if (!targetGeo || !isValidGeometrySnapshot(targetGeo, 0.5)) {
             stats.fail_step2_snapshot++;
             continue;
         }
 
-        const candidates = findValidDynamicConditions(targetGeo, difficulty);
+
+        const candidates = findValidDynamicConditions(targetGeo, difficulty, goalCategory);
         if (candidates.length === 0) {
             stats.fail_step3_noCandidates++;
             continue;
@@ -909,10 +1401,14 @@ export async function generateTargetDrivenProblem(difficulty = "normal", onProgr
             stats[`tested_${kind}`]++;
 
             const targetTris = cond._targetTriangles;
+            const targetGoal = cond._targetGoal;
             const cleanCond = { ...cond };
             delete cleanCond._targetTriangles;
+            delete cleanCond._targetGoal;
             delete cleanCond._kind;
             delete cleanCond._twistCount;
+            delete cleanCond._isExteriorStyle;
+            delete cleanCond._exactSteps;
 
             const candidateGeo = { ...targetGeo, condition: cleanCond };
 
@@ -923,10 +1419,11 @@ export async function generateTargetDrivenProblem(difficulty = "normal", onProgr
                     stats.fail_step4_findParam++;
                     continue;
                 }
-            } catch {
+            } catch (err) {
                 stats.fail_step4_findParam++;
                 continue;
             }
+
 
             if (!isValidGeometrySnapshot(candidateGeo, t)) {
                 stats.fail_step4_snapshotT++;
@@ -957,24 +1454,73 @@ export async function generateTargetDrivenProblem(difficulty = "normal", onProgr
                 if (JSON.stringify(def).includes('"P"')) pLinkedPts.add(id);
             }
 
+            const allowEqualLengthGoal = difficulty === "easy" || difficulty === "normal";
+
+            // ヘルパー関数：指定された三角形が二等辺三角形（2辺の長さがほぼ等しい）か判定
+            const isIsoscelesTri = (ptsObj, tri) => {
+                const [p1, p2, p3] = tri;
+                if (!ptsObj[p1] || !ptsObj[p2] || !ptsObj[p3]) return false;
+                const d12 = Math.hypot(ptsObj[p1].x - ptsObj[p2].x, ptsObj[p1].y - ptsObj[p2].y);
+                const d23 = Math.hypot(ptsObj[p2].x - ptsObj[p3].x, ptsObj[p2].y - ptsObj[p3].y);
+                const d31 = Math.hypot(ptsObj[p3].x - ptsObj[p1].x, ptsObj[p3].y - ptsObj[p1].y);
+                const eps = 1e-2;
+                return Math.abs(d12 - d23) < eps || Math.abs(d23 - d31) < eps || Math.abs(d31 - d12) < eps;
+            };
+
             // 基本条件（Pに連動する点を含む、単調な図形を除外）を満たす全ゴール候補を抽出
             const validGoals = results.filter(r => {
-                if (r.type !== "congruent_triangle" && r.type !== "similar_triangle") return false;
-                const allTriPts = r.triangles.flat();
-                if (!allTriPts.some(id => pLinkedPts.has(id))) return false;
-
-                if (isHardOrAbove) {
+                // 1. 三角形の相似（goalCategory === "similar" のときだけ許可）
+                if (goalCategory === "similar" && r.type === "similar_triangle") {
                     const [t1, t2] = r.triangles;
-                    // 1. 円周上の点だけの単調パターンを禁止
-                    if ([...t1, ...t2].every(id => isCirclePoint(id))) return false;
-                    // 2. 共通辺（2頂点共有）で折り返す単調な合同を完全禁止
-                    if (r.type === "congruent_triangle") {
+                    const allTriPts = r.triangles.flat();
+                    if (!allTriPts.some(id => pLinkedPts.has(id))) return false;
+
+                    if (isIsoscelesTri(points, t1) && isIsoscelesTri(points, t2)) {
+                        return false;
+                    }
+
+                    if (isHardOrAbove) {
+                        if ([...t1, ...t2].every(id => isCirclePoint(id))) return false;
+                    }
+                    return true;
+                }
+
+                // 2. 三角形の合同（goalCategory === "congruent" のときだけ許可）
+                if (goalCategory === "congruent" && r.type === "congruent_triangle") {
+                    const [t1, t2] = r.triangles;
+                    const allTriPts = r.triangles.flat();
+                    if (!allTriPts.some(id => pLinkedPts.has(id))) return false;
+
+                    if (isIsoscelesTri(points, t1) && isIsoscelesTri(points, t2)) {
+                        return false;
+                    }
+
+                    if (isHardOrAbove) {
+                        if ([...t1, ...t2].every(id => isCirclePoint(id))) return false;
                         const shared = t1.filter(v => t2.includes(v)).length;
                         if (shared >= 2) return false;
                     }
+                    return true;
                 }
-                return true;
+
+                // 3. 2辺が等しい（goalCategory === "isosceles" のときだけ許可）
+                if (
+                    goalCategory === "isosceles" &&
+                    allowEqualLengthGoal &&
+                    r.type === "equal_length" &&
+                    r.source !== "init" &&
+                    r.source !== "condition"
+                ) {
+                    const allSegPts = r.segments.flat();
+                    return allSegPts.some(id => pLinkedPts.has(id));
+                }
+
+                return false;
             });
+
+
+
+
 
             // ★追加：t=0.3 と t=0.7 の時点で最初から相似・合同なペアを見抜くヘルパー
             const pts03 = isValidGeometrySnapshot(candidateGeo, 0.3);
@@ -993,23 +1539,32 @@ export async function generateTargetDrivenProblem(difficulty = "normal", onProgr
                 return sim03 && sim07;
             };
 
-            // ★改善：狙っていた targetTris を先頭に置きつつ、難・超難では「2段目の連鎖ゴール（最初から相似なものは除外）」も後ろに並べて救済する
+            const normSegPairKey = segs => segs.map(s => [...s].sort().join("")).sort().join("=");
+
             let orderedGoals = [];
-            if (targetKey) {
+            if (targetGoal?.type === "equal_length") {
+                const wantKey = normSegPairKey(targetGoal.segments);
+                orderedGoals = validGoals.filter(
+                    r => r.type === "equal_length" && normSegPairKey(r.segments) === wantKey
+                );
+            } else if (targetKey) {
                 const primary = validGoals.filter(r => {
+                    if (!r.triangles) return false;
                     const rKey = r.triangles.map(tri => [...tri].sort().join("")).sort().join("=");
                     return rKey === targetKey;
                 });
-                const secondary = isHardOrAbove
+                const secondary = difficulty !== "easy"
                     ? validGoals.filter(r => {
-                          const rKey = r.triangles.map(tri => [...tri].sort().join("")).sort().join("=");
-                          return rKey !== targetKey && !isAlreadySimilar(r.triangles);
-                      }).slice(0, 5)
+                        if (!r.triangles) return false;
+                        const rKey = r.triangles.map(tri => [...tri].sort().join("")).sort().join("=");
+                        return rKey !== targetKey && !isAlreadySimilar(r.triangles);
+                    }).slice(0, 5)
                     : [];
                 orderedGoals = [...primary, ...secondary];
             } else {
-                orderedGoals = validGoals.filter(r => !isAlreadySimilar(r.triangles));
+                orderedGoals = validGoals.filter(r => r.type === "equal_length" || !isAlreadySimilar(r.triangles));
             }
+
 
             if (orderedGoals.length === 0) {
                 stats.fail_step4_noGoals++;
@@ -1017,21 +1572,70 @@ export async function generateTargetDrivenProblem(difficulty = "normal", onProgr
                 continue;
             }
 
+
             for (const goalFact of orderedGoals) {
-                const goal = { type: goalFact.type, triangles: goalFact.triangles };
+                // ★修正：equal_length の場合は segments を渡す
+                const goal =
+                    goalFact.type === "equal_length"
+                        ? { type: "equal_length", segments: goalFact.segments }
+                        : { type: goalFact.type, triangles: goalFact.triangles };
+
                 const proofSteps = buildProofPath(results, goal, points);
                 if (!proofSteps) continue;
+
 
                 if (!proofSteps.some(s => s.source === "condition" || s.reason?.includes("設定条件") || s.reason?.includes("構築条件"))) {
                     stats.fail_step4_noCondUsed++;
                     continue;
                 }
 
-                // ステップ数チェック
+                // ★追加：初期条件（垂直・平行・等長・等角・直径など）がすべて証明の中で実際に使われているか検証
+                const initCondPoints = Object.entries(candidateGeo.points ?? {}).filter(([, data]) =>
+                    [
+                        "perpendicular_projection",
+                        "parallel_on_circle",
+                        "parallel_line_intersection",
+                        "equal_distance_on_circle",
+                        "equal_arc_on_circle",
+                        "equal_distance_on_segment",
+                        "equal_distance_on_line",
+                        "angle_bisector_on_circle",
+                        "opposite_on_circle",
+                        "equal_angle_on_circle"
+                    ].includes(data.type)
+                );
+
+                const allInitCondsUsed = initCondPoints.every(([ptId, data]) => {
+                    if (data.type === "perpendicular_projection") {
+                        // 垂直条件なら、「垂直による直角」ステップが証明に含まれているか
+                        return proofSteps.some(
+                            s => s.rule === "垂直による直角" && s.angle?.[1] === ptId
+                        );
+                    }
+                    if (data.type === "opposite_on_circle") {
+                        // 直径条件なら、「直径に対する円周角」または「円の半径」が使われているか
+                        return proofSteps.some(
+                            s => s.rule === "直径に対する円周角" || s.rule === "円の半径"
+                        );
+                    }
+                    // その他の初期条件（平行・等長・二等分線など）は、その点(ptId)が証明の根拠や結論に登場するか
+                    return proofSteps.some(
+                        s =>
+                            s.reason?.includes(`${ptId} の構築`) ||
+                            JSON.stringify(s.angles ?? s.segments ?? s.lines ?? "").includes(`"${ptId}"`)
+                    );
+                });
+                // 3. Step 4 でステップ数範囲外だったところ（if (proofSteps.length < config.minSteps || ...) の中）
                 if (proofSteps.length < config.minSteps || proofSteps.length > config.maxSteps) {
                     stats.fail_step4_stepCount++;
                     continue;
                 }
+
+                if (!allInitCondsUsed) {
+                    stats.fail_step4_noCondUsed++;
+                    continue;
+                }
+
 
                 const finalGeo = cleanupUnusedPointsAndSegments({ ...candidateGeo, goal }, proofSteps);
 
@@ -1078,6 +1682,9 @@ export async function generateTargetDrivenProblem(difficulty = "normal", onProgr
                         const inf = runInference(targetGeometry, { P: paramT });
                         const gFact = inf.results.find(r => {
                             if (r.type !== targetGeometry.goal.type) return false;
+                            if (r.type === "equal_length") {
+                                return normSegPairKey(r.segments) === normSegPairKey(targetGeometry.goal.segments);
+                            }
                             const rKey = r.triangles.map(tri => [...tri].sort().join("")).sort().join("=");
                             const gKey = targetGeometry.goal.triangles.map(tri => [...tri].sort().join("")).sort().join("=");
                             return rKey === gKey;
@@ -1132,6 +1739,7 @@ export async function generateTargetDrivenProblem(difficulty = "normal", onProgr
                 // 目標のステップ数に収まっていれば即リターン！
                 if (verified.steps.length >= config.minSteps && verified.steps.length <= config.maxSteps) {
                     console.log("【成功時の統計】", stats);
+
                     return problemObj;
                 }
 
@@ -1152,6 +1760,9 @@ export async function generateTargetDrivenProblem(difficulty = "normal", onProgr
 
     console.warn("【生成失敗：原因の内訳】");
     console.table(stats);
+
+
+
 
     if (bestFallback) {
         return { ...bestFallback, difficultyLabel: `${config.label}（近似）` };
