@@ -45,6 +45,143 @@ let previewMark = null; // ★追加：ドラッグ中のリアルタイムプ�
 let markUndoStack = []; // ★追加：元に戻す用の履歴配列
 let markRedoStack = []; // ★追加：やり直す用の履歴配列
 
+// ★追加：図形のズーム・パン（viewBox）管理
+const BASE_VIEWBOX = { x: 0, y: 0, w: 500, h: 400 };
+let viewBoxState = { ...BASE_VIEWBOX };
+let zoomResetBtn = null;
+
+function applyViewBox() {
+  const scale = BASE_VIEWBOX.w / viewBoxState.w;
+
+  // ★ 100%（等倍）のときは必ず初期位置 (0, 0) の中央にピタッと戻す
+  if (scale <= 1.001) {
+    viewBoxState = { ...BASE_VIEWBOX };
+  } else {
+    // 拡大中のみ、図形が画面外へ行きすぎないよう移動範囲を制限
+    const minX = -viewBoxState.w * 0.3;
+    const maxX = BASE_VIEWBOX.w - viewBoxState.w * 0.7;
+    const minY = -viewBoxState.h * 0.3;
+    const maxY = BASE_VIEWBOX.h - viewBoxState.h * 0.7;
+    viewBoxState.x = Math.max(minX, Math.min(maxX, viewBoxState.x));
+    viewBoxState.y = Math.max(minY, Math.min(maxY, viewBoxState.y));
+  }
+
+  svg.setAttribute(
+    "viewBox",
+    `${viewBoxState.x.toFixed(2)} ${viewBoxState.y.toFixed(2)} ${viewBoxState.w.toFixed(2)} ${viewBoxState.h.toFixed(2)}`
+  );
+
+  if (zoomResetBtn) {
+    const currentScale = BASE_VIEWBOX.w / viewBoxState.w;
+    const isZoomed = currentScale > 1.01;
+    zoomResetBtn.textContent = `${Math.round(currentScale * 100)}%`;
+    zoomResetBtn.disabled = !isZoomed;
+    zoomResetBtn.parentElement?.classList.toggle("is-zoomed", isZoomed);
+  }
+}
+
+function zoomAt(factor, centerX = BASE_VIEWBOX.w / 2, centerY = BASE_VIEWBOX.h / 2) {
+  const currentScale = BASE_VIEWBOX.w / viewBoxState.w;
+  const nextScale = Math.max(1.0, Math.min(3.5, currentScale * factor));
+
+  // ★ 100%に戻ったら位置も完全に初期状態へリセット
+  if (nextScale <= 1.001) {
+    resetZoom();
+    return;
+  }
+
+  const nextW = BASE_VIEWBOX.w / nextScale;
+  const nextH = BASE_VIEWBOX.h / nextScale;
+
+  const ratioX = (centerX - viewBoxState.x) / viewBoxState.w;
+  const ratioY = (centerY - viewBoxState.y) / viewBoxState.h;
+
+  viewBoxState.x = centerX - ratioX * nextW;
+  viewBoxState.y = centerY - ratioY * nextH;
+  viewBoxState.w = nextW;
+  viewBoxState.h = nextH;
+  applyViewBox();
+}
+
+
+
+function panViewBox(dx, dy) {
+  viewBoxState.x += dx;
+  viewBoxState.y += dy;
+  applyViewBox();
+}
+
+function resetZoom() {
+  viewBoxState = { ...BASE_VIEWBOX };
+  applyViewBox();
+}
+
+function setupZoomControls() {
+  const wrapper = svg.parentElement;
+  if (!wrapper || wrapper.querySelector(".zoom-controls")) return;
+
+  const bar = document.createElement("div");
+  bar.className = "zoom-controls";
+
+  const outBtn = document.createElement("button");
+  outBtn.type = "button";
+  outBtn.className = "zoom-btn";
+  outBtn.title = "縮小";
+  outBtn.textContent = "－";
+  outBtn.addEventListener("click", () => zoomAt(0.8));
+
+  zoomResetBtn = document.createElement("button");
+  zoomResetBtn.type = "button";
+  zoomResetBtn.className = "zoom-btn reset-btn";
+  zoomResetBtn.title = "元のサイズに戻す";
+  zoomResetBtn.textContent = "100%";
+  zoomResetBtn.disabled = true;
+  zoomResetBtn.addEventListener("click", resetZoom);
+
+  const inBtn = document.createElement("button");
+  inBtn.type = "button";
+  inBtn.className = "zoom-btn";
+  inBtn.title = "拡大";
+  inBtn.textContent = "＋";
+  inBtn.addEventListener("click", () => zoomAt(1.25));
+
+  bar.append(outBtn, zoomResetBtn, inBtn);
+  wrapper.appendChild(bar);
+  applyViewBox();
+}
+setupZoomControls();
+
+// ★追加：スマホ用ヘッダーの折りたたみ制御
+const appHeader = document.querySelector(".app-header");
+let headerToggleBtn = null;
+
+function setHeaderCollapsed(collapsed) {
+  if (!appHeader) return;
+  appHeader.classList.toggle("is-collapsed", collapsed);
+  if (headerToggleBtn) {
+    headerToggleBtn.textContent = collapsed ? "⚙️ 問題変更 ▼" : "⚙️ 閉じる ▲";
+  }
+}
+
+function setupHeaderToggle() {
+  if (!appHeader || appHeader.querySelector(".header-toggle-btn")) return;
+  const titleGroup = appHeader.querySelector(".header-title-group") || appHeader;
+
+  headerToggleBtn = document.createElement("button");
+  headerToggleBtn.type = "button";
+  headerToggleBtn.className = "header-toggle-btn";
+  headerToggleBtn.textContent = "⚙️ 閉じる ▲";
+  headerToggleBtn.addEventListener("click", () => {
+    const isCurrentlyCollapsed = appHeader.classList.contains("is-collapsed");
+    setHeaderCollapsed(!isCurrentlyCollapsed);
+  });
+
+  titleGroup.appendChild(headerToggleBtn);
+}
+setupHeaderToggle();
+
+
+
 // 現在のSVGハイライト（青・緑）と調和しつつ見分けやすい、洗練されたマーカー風6色パレット
 export const MARK_COLORS = [
   { id: "coral", label: "コーラル", hex: "#F43F5E" },
@@ -909,6 +1046,7 @@ async function loadGeometry(year) {
     manualMarks = [];
     markUndoStack = [];
     markRedoStack = [];
+    resetZoom();
 
 
     currentGeometry = geometry;
@@ -1307,6 +1445,8 @@ function extractInitialConditions(geometry) {
   return conditions;
 }
 
+let isProblemCollapsed = false;
+
 // 画面上の問題情報エリア（初期条件・動点条件・証明目標）を更新する
 function updateProblemInfo(geometry, meta = null) {
   if (!problemInfo || !geometry) return;
@@ -1343,14 +1483,38 @@ function updateProblemInfo(geometry, meta = null) {
   }
 
   problemInfo.style.display = "block";
+  problemInfo.classList.toggle("is-collapsed", isProblemCollapsed);
+
+  const summaryGoal = goalText ? `<strong>目標：</strong>${goalText}` : `<strong>問題条件</strong>`;
+
   problemInfo.innerHTML = `
-    ${meta ? `<div><strong>【生成成功】</strong>（試行回数: ${meta.attempt}回 / ステップ数: ${meta.stepCount}）</div>` : ""}
-    <div><strong>初期条件：</strong>${initText}</div>
-    ${dynText ? `<div><strong>動点条件：</strong>${dynText}</div>` : ""}
-    ${goalText ? `<div><strong>証明目標：</strong>${goalText} であることを証明しなさい。</div>` : ""}
+    <div class="problem-info-header">
+      <div class="problem-goal-line">${summaryGoal}${goalText ? " を証明しなさい" : ""}</div>
+      <button type="button" class="problem-toggle-btn" id="toggleProblemInfoBtn">
+        ${isProblemCollapsed ? "▼ 条件を見る" : "▲ 隠す"}
+      </button>
+    </div>
+    <div class="problem-details" style="margin-top: 4px;">
+      ${meta ? `<div><strong>【生成成功】</strong>（試行回数: ${meta.attempt}回 / ステップ数: ${meta.stepCount}）</div>` : ""}
+      <div><strong>初期条件：</strong>${initText}</div>
+      ${dynText ? `<div><strong>動点条件：</strong>${dynText}</div>` : ""}
+    </div>
   `;
 
-  // app.js の updateProblemInfo 関数の末尾に追加
+  const toggleBtn = document.getElementById("toggleProblemInfoBtn");
+  if (toggleBtn) {
+    toggleBtn.addEventListener("click", () => {
+      isProblemCollapsed = !isProblemCollapsed;
+      problemInfo.classList.toggle("is-collapsed", isProblemCollapsed);
+      toggleBtn.textContent = isProblemCollapsed ? "▼ 条件を見る" : "▲ 隠す";
+    });
+  }
+
+  // スマホ画面では問題がセットされたらヘッダーを自動で折りたたんで図形を見やすくする
+  if (window.innerWidth <= 860) {
+    setHeaderCollapsed(true);
+  }
+
   if (proofBuilder) {
     proofBuilder.reset();
   }
@@ -1359,6 +1523,7 @@ function updateProblemInfo(geometry, meta = null) {
     switchToSolveMode();
   }
 }
+
 
 
 if (generateProblemButton) {
@@ -1401,6 +1566,7 @@ if (generateProblemButton) {
       manualMarks = [];
       markUndoStack = [];
       markRedoStack = [];
+      resetZoom();
 
 
       currentGeometry = generated.geometry;
@@ -1534,6 +1700,10 @@ function setupSelfSolveMode() {
       manualMarks = [];
       drawGeometry();
     },
+    getZoomScale: () => BASE_VIEWBOX.w / viewBoxState.w,
+    onPinchZoom: (factor, cx, cy) => zoomAt(factor, cx, cy),
+    onPanViewBox: (dx, dy) => panViewBox(dx, dy),
+
     getState: () => {
       return {
         geometry: currentGeometry,

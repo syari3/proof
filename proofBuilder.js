@@ -78,7 +78,11 @@ export class ProofBuilderController {
         onAddManualMark = () => { },
         onEraseMarkById = () => false,
         onEraseNearPoint = () => false,
-        onClearManualMarks = () => { }
+        onClearManualMarks = () => { },
+        getZoomScale = () => 1,
+        onPinchZoom = () => { },
+        onPanViewBox = () => { }
+
     }) {
 
         this.container = container;
@@ -96,6 +100,12 @@ export class ProofBuilderController {
         this.canRedoMark = canRedoMark;
         this.onUndoMark = onUndoMark;
         this.onRedoMark = onRedoMark;
+        this.getZoomScale = getZoomScale;
+        this.onPinchZoom = onPinchZoom;
+        this.onPanViewBox = onPanViewBox;
+        this.activePointers = new Map();
+        this.pinchState = null;
+
 
         // マークツールの状態（"off" | "segment" | "angle" | "arc" | "eraser"）
         this.markTool = "off";
@@ -109,6 +119,8 @@ export class ProofBuilderController {
         this.focusedStepIdx = 0;
         this.focusedTarget = { area: "main", index: 0 };
         this.gradeResult = null;
+
+        this.isPaletteOpen = window.innerWidth > 860;
 
         this.bindSvgInteraction();
     }
@@ -124,17 +136,43 @@ export class ProofBuilderController {
         this.render();
     }
 
-    // SVG上のマウス/タッチ座標を取得
+    // SVG上のマウス/タッチ座標を取得（viewBoxのズーム・パン・画面サイズ比に完全対応）
     getSvgCoords(e) {
+        const ctm = this.svgElement.getScreenCTM();
+        if (ctm) {
+            const pt = this.svgElement.createSVGPoint();
+            pt.x = e.clientX;
+            pt.y = e.clientY;
+            const svgPt = pt.matrixTransform(ctm.inverse());
+            return { x: svgPt.x, y: svgPt.y };
+        }
+
+        // フォールバック（CTMが取得できない環境用）
         const rect = this.svgElement.getBoundingClientRect();
         const viewBox = this.svgElement.viewBox.baseVal;
-        const scaleX = (viewBox?.width || 500) / rect.width;
-        const scaleY = (viewBox?.height || 400) / rect.height;
+        const vbX = viewBox?.x || 0;
+        const vbY = viewBox?.y || 0;
+        const vbW = viewBox?.width || 500;
+        const vbH = viewBox?.height || 400;
+        const scale = Math.min(rect.width / vbW, rect.height / vbH);
+        const offsetX = (rect.width - vbW * scale) / 2;
+        const offsetY = (rect.height - vbH * scale) / 2;
+
         return {
-            x: (e.clientX - rect.left) * scaleX,
-            y: (e.clientY - rect.top) * scaleY
+            x: vbX + (e.clientX - rect.left - offsetX) / scale,
+            y: vbY + (e.clientY - rect.top - offsetY) / scale
         };
     }
+
+    // 画面上の見た目の指の太さ(px)を、現在のズーム倍率に応じたSVG座標距離に変換
+    getScaledDist(screenPx) {
+        const scale = Math.max(1, this.getZoomScale?.() ?? 1);
+        return screenPx / scale;
+    }
+
+
+
+
 
     // 点と線分の最短距離・射影位置(t)を計算
     distToSegment(px, py, A, B) {
@@ -190,8 +228,8 @@ export class ProofBuilderController {
         return atomic;
     }
 
-    // クリック位置から最も近い最小線分を探す
-    findNearestAtomicSegment(x, y, geometry, points, maxDist = 18) {
+    findNearestAtomicSegment(x, y, geometry, points, maxScreenDist = 18) {
+        const maxDist = this.getScaledDist(maxScreenDist);
         const atomics = this.getAtomicSegments(geometry, points);
         let bestSeg = null;
         let minDist = maxDist;
@@ -206,6 +244,7 @@ export class ProofBuilderController {
         return bestSeg;
     }
 
+
     // 基準点 startId からドラッグ中の (curX, curY) に応じて最適な終点IDを計算
     resolveDraggedSegmentEnd(startId, curX, curY, geometry, points) {
         const S = points[startId];
@@ -214,7 +253,8 @@ export class ProofBuilderController {
         const vx = curX - S.x;
         const vy = curY - S.y;
         const dragDist = Math.hypot(vx, vy);
-        if (dragDist < 10) return null; // わずかなブレは無視
+        if (dragDist < this.getScaledDist(10)) return null; // ★ ズーム倍率に連動
+
 
         const ux = vx / dragDist;
         const uy = vy / dragDist;
@@ -364,9 +404,8 @@ export class ProofBuilderController {
 
     // 1. 頂点の近くをクリックしたとき：その方向にある一番狭い角（180°以下）を返す
     resolveClickedAngle(x, y, geometry, points) {
-        // クリック位置から一定範囲内（45px以内）の最も近い頂点を探す
         let vertexId = null;
-        let minDist = 45;
+        let minDist = this.getScaledDist(45); // ★ ズーム倍率に連動
         for (const [id, pt] of Object.entries(points)) {
             const d = Math.hypot(pt.x - x, pt.y - y);
             if (d < minDist) {
@@ -374,8 +413,7 @@ export class ProofBuilderController {
                 vertexId = id;
             }
         }
-        if (!vertexId || minDist < 3) return null; // 頂点のド真ん中すぎる場合は方向が定まらないため除外
-
+        if (!vertexId || minDist < this.getScaledDist(3)) return null;
         const V = points[vertexId];
         const rays = this.getRaysFromVertex(vertexId, geometry, points);
         if (rays.length < 2) return null;
@@ -413,7 +451,7 @@ export class ProofBuilderController {
         const B = points[baseRayId];
         if (!V || !B) return null;
 
-        if (Math.hypot(curX - V.x, curY - V.y) < 10) return null;
+        if (Math.hypot(curX - V.x, curY - V.y) < this.getScaledDist(10)) return null;
 
         const rays = this.getRaysFromVertex(vertexId, geometry, points);
         if (rays.length < 2) return null;
@@ -495,8 +533,8 @@ export class ProofBuilderController {
 
         const r = circleData.radius;
         const distFromCenter = Math.hypot(x - center.x, y - center.y);
-        // 円周線から 22px 以上離れていたら対象外
-        if (Math.abs(distFromCenter - r) > 22) return null;
+        // 円周線からの距離判定もズーム倍率に連動
+        if (Math.abs(distFromCenter - r) > this.getScaledDist(22)) return null;
 
         const circlePts = this.getPointsOnCircle(geometry, points);
         if (circlePts.length < 2) return null;
@@ -530,8 +568,8 @@ export class ProofBuilderController {
         const center = circleData ? points[circleData.center] : null;
         const S = points[startId];
         if (!center || !circleData || !S) return null;
+        if (Math.hypot(curX - S.x, curY - S.y) < this.getScaledDist(12)) return null; // ★ ズーム倍率に連動
 
-        if (Math.hypot(curX - S.x, curY - S.y) < 12) return null;
 
         const circlePts = this.getPointsOnCircle(geometry, points);
         if (circlePts.length < 2) return null;
@@ -596,7 +634,7 @@ export class ProofBuilderController {
                 const B = points[m.points[1]];
                 if (!A || !B) continue;
                 const { dist } = this.distToSegment(x, y, A, B);
-                if (dist < 16) return m;
+                if (dist < this.getScaledDist(16)) return m; // ★ ズーム倍率に連動
             }
 
             // 2. 角マークの判定（扇形の半径 30px 以内 かつ 2辺の間の角度内）
@@ -607,8 +645,7 @@ export class ProofBuilderController {
                 if (!A || !V || !C) continue;
 
                 const distFromV = Math.hypot(x - V.x, y - V.y);
-                if (distFromV > 32) continue;
-
+                if (distFromV > 24 + this.getScaledDist(10)) continue;
                 const angleA = Math.atan2(A.y - V.y, A.x - V.x);
                 const angleC = Math.atan2(C.y - V.y, C.x - V.x);
                 let delta = angleC - angleA;
@@ -636,7 +673,7 @@ export class ProofBuilderController {
 
                 const r = circleData.radius;
                 const distFromCenter = Math.hypot(x - center.x, y - center.y);
-                if (Math.abs(distFromCenter - r) > 18) continue;
+                if (Math.abs(distFromCenter - r) > this.getScaledDist(18)) continue;
 
                 const a1 = Math.atan2(A.y - center.y, A.x - center.x);
                 const a2 = Math.atan2(B.y - center.y, B.x - center.x);
@@ -667,7 +704,11 @@ export class ProofBuilderController {
     bindSvgInteraction() {
         this.svgElement.style.touchAction = "none";
 
-        const findNearestPoint = (x, y, points, maxDist = 22) => {
+        // ズーム倍率に応じてヒット判定の許容半径を自動調整（拡大するほど精密に選べる）
+        const getScaledDist = (basePx) => basePx / Math.max(1, this.getZoomScale());
+
+        const findNearestPoint = (x, y, points, baseMaxDist = 24) => {
+            const maxDist = getScaledDist(baseMaxDist);
             let nearestId = null;
             let minDist = maxDist;
             for (const [id, pt] of Object.entries(points)) {
@@ -683,19 +724,47 @@ export class ProofBuilderController {
         const isLineLikeTool = (tool) =>
             tool === "segment" || tool === "parallel1" || tool === "parallel2";
 
-
+        const getPinchMetrics = () => {
+            const pts = [...this.activePointers.values()];
+            if (pts.length < 2) return null;
+            const [p1, p2] = pts;
+            const dist = Math.hypot(p2.clientX - p1.clientX, p2.clientY - p1.clientY);
+            const midClient = {
+                clientX: (p1.clientX + p2.clientX) / 2,
+                clientY: (p1.clientY + p2.clientY) / 2
+            };
+            const midSvg = this.getSvgCoords(midClient);
+            return { dist, midClient, midSvg };
+        };
 
         // 1. 押し始め（Pointer Down）
         this.svgElement.addEventListener("pointerdown", (e) => {
             const { geometry, points } = this.getState();
             if (!geometry || !points) return;
 
+            this.svgElement.setPointerCapture?.(e.pointerId);
+            this.activePointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+
+            // ★ 2本目の指が触れたらピンチ操作モードに即切り替え（1本目の誤描画をキャンセル）
+            if (this.activePointers.size === 2) {
+                this.dragState = null;
+                this.onPreviewMark(null);
+                const metrics = getPinchMetrics();
+                if (metrics && metrics.dist > 5) {
+                    this.pinchState = {
+                        lastDist: metrics.dist,
+                        lastMidClient: metrics.midClient
+                    };
+                }
+                return;
+            }
+            if (this.activePointers.size > 2) return;
+
             const { x, y } = this.getSvgCoords(e);
-            const nearestPt = findNearestPoint(x, y, points, 22);
+            const nearestPt = findNearestPoint(x, y, points, 24);
 
             // (A) 辺・平行記号モード：頂点の上から押し始めた場合
             if (isLineLikeTool(this.markTool) && nearestPt) {
-                this.svgElement.setPointerCapture?.(e.pointerId);
                 this.dragState = {
                     mode: this.markTool,
                     startId: nearestPt,
@@ -717,7 +786,6 @@ export class ProofBuilderController {
                     const vertexId = d1 <= d2 ? p1 : p2;
                     const baseRayId = d1 <= d2 ? p2 : p1;
 
-                    this.svgElement.setPointerCapture?.(e.pointerId);
                     this.dragState = {
                         mode: "angle",
                         vertexId,
@@ -731,11 +799,10 @@ export class ProofBuilderController {
                 }
             }
 
-            // ★ (C) 弧モード：円周上の頂点から押し始めた場合
+            // (C) 弧モード：円周上の頂点から押し始めた場合
             if (this.markTool === "arc" && nearestPt) {
                 const circlePts = this.getPointsOnCircle(geometry, points);
                 if (circlePts.some((p) => p.id === nearestPt)) {
-                    this.svgElement.setPointerCapture?.(e.pointerId);
                     this.dragState = {
                         mode: "arc",
                         startId: nearestPt,
@@ -744,19 +811,18 @@ export class ProofBuilderController {
                         currentTarget: null,
                         moved: false
                     };
+                    return;
                 }
             }
 
-
+            // (D) 消しゴムモード
             if (this.markTool === "eraser") {
-                this.svgElement.setPointerCapture?.(e.pointerId);
                 this.dragState = {
                     mode: "eraser",
                     startX: x,
                     startY: y,
                     moved: false
                 };
-                // 押した瞬間に触れているマークも即座に消去
                 const hit = this.findHitManualMark(x, y, geometry, points);
                 if (hit) {
                     this.onEraseMarkById(hit.id);
@@ -765,16 +831,73 @@ export class ProofBuilderController {
                 return;
             }
 
+            // (E) 拡大中（1.0倍より大きい）＆メモOFFのときは1本指ドラッグで画面移動（パン）準備
+            if (this.markTool === "off" && this.getZoomScale() > 1.01) {
+                this.dragState = {
+                    mode: "pan",
+                    startClientX: e.clientX,
+                    startClientY: e.clientY,
+                    lastClientX: e.clientX,
+                    lastClientY: e.clientY,
+                    moved: false
+                };
+            }
         });
 
         // 2. ドラッグ中（Pointer Move）
         this.svgElement.addEventListener("pointermove", (e) => {
+            if (this.activePointers.has(e.pointerId)) {
+                this.activePointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+            }
+
+            // ★ 2本指ピンチズーム＆同時スライド処理
+            if (this.activePointers.size === 2 && this.pinchState) {
+                const metrics = getPinchMetrics();
+                if (!metrics || metrics.dist < 5) return;
+
+                // 2本指の中点移動分をパン
+                const prevSvg = this.getSvgCoords(this.pinchState.lastMidClient);
+                const currSvg = metrics.midSvg;
+                this.onPanViewBox(prevSvg.x - currSvg.x, prevSvg.y - currSvg.y);
+
+                // 2本指の距離変化分でズーム
+                const factor = metrics.dist / this.pinchState.lastDist;
+                if (Math.abs(factor - 1) > 0.005) {
+                    const updatedMidSvg = this.getSvgCoords(metrics.midClient);
+                    this.onPinchZoom(factor, updatedMidSvg.x, updatedMidSvg.y);
+                }
+
+                this.pinchState.lastDist = metrics.dist;
+                this.pinchState.lastMidClient = metrics.midClient;
+                return;
+            }
+
             if (!this.dragState) return;
             const { geometry, points } = this.getState();
             if (!geometry || !points) return;
 
+            // 1本指パン処理
+            if (this.dragState.mode === "pan") {
+                const moveDist = Math.hypot(
+                    e.clientX - this.dragState.startClientX,
+                    e.clientY - this.dragState.startClientY
+                );
+                if (moveDist > 6) this.dragState.moved = true;
+                if (this.dragState.moved) {
+                    const prevSvg = this.getSvgCoords({
+                        clientX: this.dragState.lastClientX,
+                        clientY: this.dragState.lastClientY
+                    });
+                    const currSvg = this.getSvgCoords(e);
+                    this.onPanViewBox(prevSvg.x - currSvg.x, prevSvg.y - currSvg.y);
+                    this.dragState.lastClientX = e.clientX;
+                    this.dragState.lastClientY = e.clientY;
+                }
+                return;
+            }
+
             const { x, y } = this.getSvgCoords(e);
-            if (Math.hypot(x - this.dragState.startX, y - this.dragState.startY) > 8) {
+            if (Math.hypot(x - this.dragState.startX, y - this.dragState.startY) > getScaledDist(8)) {
                 this.dragState.moved = true;
             }
 
@@ -824,7 +947,6 @@ export class ProofBuilderController {
                     );
                 }
             } else if (this.dragState.mode === "arc" && this.markTool === "arc") {
-                // ★ 弧ドラッグ中のプレビュー更新
                 const targetId = this.resolveDraggedArcEnd(
                     this.dragState.startId,
                     x,
@@ -844,7 +966,6 @@ export class ProofBuilderController {
                             : null
                     );
                 }
-
             } else if (this.dragState.mode === "eraser" && this.markTool === "eraser") {
                 const hit = this.findHitManualMark(x, y, geometry, points);
                 if (hit) {
@@ -852,29 +973,27 @@ export class ProofBuilderController {
                     this.render();
                 }
             }
-
         });
-
-        // 3. 離したとき・タップ確定（Pointer Up）
-        this.svgElement.addEventListener("pointerup", (e) => {
+        // 3. 離したとき・キャンセル時（Pointer Up / Cancel）
+        const handlePointerEnd = (e) => {
+            this.activePointers.delete(e.pointerId);
+            if (this.activePointers.size < 2) {
+                this.pinchState = null;
+            }
             const { geometry, points } = this.getState();
             if (!geometry || !points) return;
-
             const { x, y } = this.getSvgCoords(e);
-
-            // (A) ドラッグ操作の完了処理
-            // 3. 離したとき（Pointer Up）の (A) ドラッグ完了処理 と (B) タップ処理
             if (this.dragState) {
                 const { mode, startId, currentTarget, moved } = this.dragState;
                 this.dragState = null;
                 this.onPreviewMark(null);
-
-                if (mode === "eraser") {
+                if (mode === "pan") {
+                    // ドラッグ移動していた場合はタップ入力を発生させない
+                    if (moved) return;
+                } else if (mode === "eraser") {
                     this.render();
                     return;
-                }
-
-                if (moved) {
+                } else if (moved) {
                     if (isLineLikeTool(mode) && currentTarget && currentTarget !== startId) {
                         this.onAddManualMark({
                             type: mode,
@@ -898,13 +1017,12 @@ export class ProofBuilderController {
                     return;
                 }
             }
-
-            const nearestId = findNearestPoint(x, y, points, 22);
-
+            // ピンチ操作直後の指離しではタップ判定しない
+            if (this.activePointers.size > 0) return;
+            const nearestId = findNearestPoint(x, y, points, 24);
             // (B) 図形マーク（メモ）モードのタップ処理
             if (this.markTool !== "off") {
                 if (this.markTool === "eraser") {
-                    // ★ここも改良済みの findHitManualMark を使うと弧や角のタップ消しにも対応できます
                     const hit = this.findHitManualMark(x, y, geometry, points);
                     if (hit) {
                         this.onEraseMarkById(hit.id);
@@ -914,7 +1032,6 @@ export class ProofBuilderController {
                     this.render();
                     return;
                 }
-
                 if (isLineLikeTool(this.markTool)) {
                     const clickedSeg = this.findNearestAtomicSegment(x, y, geometry, points, 18);
                     if (clickedSeg) {
@@ -944,8 +1061,6 @@ export class ProofBuilderController {
                     }
                     return;
                 }
-
-
                 if (this.markTool === "angle") {
                     const detectedAngle = this.resolveClickedAngle(x, y, geometry, points);
                     if (detectedAngle) {
@@ -960,7 +1075,6 @@ export class ProofBuilderController {
                     }
                     return;
                 }
-                // ★ 弧モードのタップ処理：円周上の弧を直接タップしたら最短の弧をマーク
                 if (this.markTool === "arc") {
                     const clickedArc = this.resolveClickedArc(x, y, geometry, points);
                     if (clickedArc) {
@@ -973,7 +1087,6 @@ export class ProofBuilderController {
                         this.render();
                         return;
                     }
-                    // 円周上の2点を順番にクリックするフォールバックも維持
                     if (nearestId) {
                         const circlePts = this.getPointsOnCircle(geometry, points);
                         if (circlePts.some((p) => p.id === nearestId)) {
@@ -1010,13 +1123,20 @@ export class ProofBuilderController {
             }
             this.render();
             this.syncHighlight();
-        });
-
+        };
+        this.svgElement.addEventListener("pointerup", handlePointerEnd);
+        this.svgElement.addEventListener("pointercancel", handlePointerEnd);
+        // PCマウスホイールでのズームにも対応（任意で便利）
+        this.svgElement.addEventListener("wheel", (e) => {
+            e.preventDefault();
+            const svgPt = this.getSvgCoords(e);
+            const factor = e.deltaY < 0 ? 1.15 : 0.87;
+            this.onPinchZoom(factor, svgPt.x, svgPt.y);
+        }, { passive: false });
         // キーボードショートカット（Ctrl+Z / Cmd+Z で元に戻す、Ctrl+Y / Ctrl+Shift+Z でやり直す）
         document.addEventListener("keydown", (e) => {
             if (e.target.closest("input, select, textarea")) return;
             if (!(e.ctrlKey || e.metaKey)) return;
-
             if (e.key.toLowerCase() === "z" && !e.shiftKey) {
                 if (this.canUndoMark()) {
                     e.preventDefault();
@@ -1029,8 +1149,8 @@ export class ProofBuilderController {
                 }
             }
         });
-
     }
+
 
 
     addStep(kind, options = {}) {
@@ -1077,9 +1197,40 @@ export class ProofBuilderController {
         this.pendingMarkPoints = [];
         this.onPreviewMark(null);
 
+        if (window.innerWidth <= 860) {
+            this.isPaletteOpen = false;
+        }
+
         this.render();
         this.syncHighlight();
+
+        // ★追加：新しく追加されたカードの位置へ自動スクロール（固定図形の下に隠れないよう補正）
+        requestAnimationFrame(() => {
+            const cards = this.container.querySelectorAll(".builder-card");
+            const newCard = cards[cards.length - 1];
+            if (!newCard) return;
+
+            let topOffset = 12;
+            if (window.innerWidth <= 860) {
+                const leftPane = document.querySelector(".left-pane");
+                if (leftPane) {
+                    topOffset += leftPane.getBoundingClientRect().height;
+                }
+            } else {
+                const header = document.querySelector(".app-header");
+                if (header) {
+                    topOffset += header.getBoundingClientRect().height;
+                }
+            }
+
+            const cardTop = newCard.getBoundingClientRect().top + window.scrollY;
+            window.scrollTo({
+                top: Math.max(0, cardTop - topOffset),
+                behavior: "smooth"
+            });
+        });
     }
+
 
     // このステップで根拠スロットを省略できるか判定（前のステップを引用している場合）
     isReasonOmitted(step) {
@@ -1281,7 +1432,7 @@ export class ProofBuilderController {
                 const eq = `∠${s[0]}${s[1]}${s[2]} = 90°`;
                 const reason =
                     step.rule === "diameter_angle"
-                        ? `弧${rs[0]}${rs[1]} は直径だから、半円の弧に対する円周角より、`
+                        ? `${rs[0]}${rs[1]} は直径だから、半円の弧に対する円周角より、`
                         : "仮定より、";
                 lines.push(`${depPrefix}${reason}${eq}${numSuffix}`);
             } else if (step.kind === "parallel") {
@@ -1333,141 +1484,188 @@ export class ProofBuilderController {
         hint.className = "svg-hint-bar";
         hint.textContent = "💡 黄色い空欄は左の図形の点を直接クリックして入力できます（先に平行や辺を書くと後の理由を省略できます）";
         this.container.appendChild(hint);
-        // ★ 図形メモ（マーキング）ツールバー
+        
+                // ★ 図形メモ（マーキング）ツールバー（スッキリ2段構成）
+        const isMarkActive = this.markTool !== "off";
         const markBar = document.createElement("div");
-        markBar.className = "mark-toolbar";
+        markBar.className = `mark-toolbar ${isMarkActive ? "is-active" : ""}`;
 
-        const toolRow = document.createElement("div");
-        toolRow.className = "mark-tool-row";
-        toolRow.innerHTML = `<span class="mark-label">🖍️ 図形メモ：</span>`;
+        // 1段目：モード切替（証明入力 / 図形メモ） ＋ 履歴操作（戻す・やり直す・全消去）
+        const topRow = document.createElement("div");
+        topRow.className = "mark-top-row";
 
-        const tools = [
-            { id: "off", label: "OFF（証明入力）" },
-            { id: "segment", label: "辺" },
-            { id: "parallel1", label: "平行 >" },
-            { id: "parallel2", label: "平行 >>" },
-            { id: "angle", label: "角" },
-            { id: "arc", label: "弧" },
-            { id: "eraser", label: "消しゴム" }
-        ];
+        const modeSwitch = document.createElement("div");
+        modeSwitch.className = "mark-mode-switch";
 
-        for (const t of tools) {
-            const btn = document.createElement("button");
-            btn.type = "button";
-            btn.className = `mark-tool-btn ${this.markTool === t.id ? "active" : ""}`;
-            btn.textContent = t.label;
-            btn.addEventListener("click", () => {
-                this.markTool = t.id;
-                this.pendingMarkPoints = [];
-                this.render();
-            });
-            toolRow.appendChild(btn);
-        }
+        const inputModeBtn = document.createElement("button");
+        inputModeBtn.type = "button";
+        inputModeBtn.className = `mark-switch-btn ${!isMarkActive ? "active" : ""}`;
+        inputModeBtn.textContent = "✏️ 証明入力";
+        inputModeBtn.addEventListener("click", () => {
+            this.markTool = "off";
+            this.pendingMarkPoints = [];
+            this.onPreviewMark(null);
+            this.render();
+        });
 
-        // ★ 戻す（Undo）ボタン
+        const drawModeBtn = document.createElement("button");
+        drawModeBtn.type = "button";
+        drawModeBtn.className = `mark-switch-btn ${isMarkActive ? "active" : ""}`;
+        drawModeBtn.textContent = "🖍️ 図形メモ";
+        drawModeBtn.addEventListener("click", () => {
+            if (this.markTool === "off") {
+                this.markTool = "segment";
+            }
+            this.pendingMarkPoints = [];
+            this.render();
+        });
+
+        modeSwitch.append(inputModeBtn, drawModeBtn);
+        topRow.appendChild(modeSwitch);
+
+        // 右側：戻す・やり直す・全消去（コンパクトなアイコンボタン）
+        const historyGroup = document.createElement("div");
+        historyGroup.className = "mark-history-group";
+
         const undoBtn = document.createElement("button");
         undoBtn.type = "button";
-        undoBtn.className = "mark-tool-btn";
-        undoBtn.textContent = "↩ 戻す";
+        undoBtn.className = "mark-icon-btn";
+        undoBtn.title = "元に戻す";
+        undoBtn.textContent = "↩";
         undoBtn.disabled = !this.canUndoMark();
         undoBtn.addEventListener("click", () => {
             this.pendingMarkPoints = [];
             this.onUndoMark();
         });
-        toolRow.appendChild(undoBtn);
 
-        // ★ やり直す（Redo）ボタン
         const redoBtn = document.createElement("button");
         redoBtn.type = "button";
-        redoBtn.className = "mark-tool-btn";
-        redoBtn.textContent = "↪ やり直す";
+        redoBtn.className = "mark-icon-btn";
+        redoBtn.title = "やり直す";
+        redoBtn.textContent = "↪";
         redoBtn.disabled = !this.canRedoMark();
         redoBtn.addEventListener("click", () => {
             this.pendingMarkPoints = [];
             this.onRedoMark();
         });
-        toolRow.appendChild(redoBtn);
-
 
         const clearBtn = document.createElement("button");
         clearBtn.type = "button";
-        clearBtn.className = "mark-tool-btn danger";
+        clearBtn.className = "mark-icon-btn danger";
+        clearBtn.title = "メモをすべて消去";
         clearBtn.textContent = "全消去";
         clearBtn.addEventListener("click", () => {
             this.pendingMarkPoints = [];
             this.onClearManualMarks();
             this.render();
         });
-        toolRow.appendChild(clearBtn);
-        markBar.appendChild(toolRow);
 
-        // カラーパレット＆選択中ガイド
-        const colorRow = document.createElement("div");
-        colorRow.className = "mark-color-row";
+        historyGroup.append(undoBtn, redoBtn, clearBtn);
+        topRow.appendChild(historyGroup);
+        markBar.appendChild(topRow);
 
-        for (const c of this.markColors) {
-            const swatch = document.createElement("button");
-            swatch.type = "button";
-            swatch.className = `color-swatch ${this.selectedMarkColor === c.hex ? "selected" : ""}`;
-            swatch.style.backgroundColor = c.hex;
-            swatch.title = c.label;
-            swatch.addEventListener("click", () => {
-                this.selectedMarkColor = c.hex;
-                if (this.markTool === "off" || this.markTool === "eraser") {
-                    this.markTool = "segment"; // 色を選んだら自動でペンモードへ
-                }
-                this.pendingMarkPoints = [];
-                this.render();
-            });
-            colorRow.appendChild(swatch);
+        // 2段目：図形メモONのときだけ「ペン種類」と「色」をスマートに表示
+        if (isMarkActive) {
+            const subPanel = document.createElement("div");
+            subPanel.className = "mark-sub-panel";
+
+            const penRow = document.createElement("div");
+            penRow.className = "mark-pen-row";
+            const tools = [
+                { id: "segment", label: "辺" },
+                { id: "parallel1", label: "平行>" },
+                { id: "parallel2", label: "平行>>" },
+                { id: "angle", label: "角" },
+                { id: "arc", label: "弧" },
+                { id: "eraser", label: "消す" }
+            ];
+            for (const t of tools) {
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = `mark-pen-btn ${this.markTool === t.id ? "active" : ""} ${t.id === "eraser" ? "eraser" : ""}`;
+                btn.textContent = t.label;
+                btn.addEventListener("click", () => {
+                    this.markTool = t.id;
+                    this.pendingMarkPoints = [];
+                    this.render();
+                });
+                penRow.appendChild(btn);
+            }
+            subPanel.appendChild(penRow);
+
+            const colorRow = document.createElement("div");
+            colorRow.className = "mark-color-row";
+            for (const c of this.markColors) {
+                const swatch = document.createElement("button");
+                swatch.type = "button";
+                swatch.className = `color-swatch ${this.selectedMarkColor === c.hex ? "selected" : ""}`;
+                swatch.style.backgroundColor = c.hex;
+                swatch.title = c.label;
+                swatch.addEventListener("click", () => {
+                    this.selectedMarkColor = c.hex;
+                    if (this.markTool === "eraser") {
+                        this.markTool = "segment";
+                    }
+                    this.pendingMarkPoints = [];
+                    this.render();
+                });
+                colorRow.appendChild(swatch);
+            }
+            subPanel.appendChild(colorRow);
+
+            markBar.appendChild(subPanel);
         }
-
-        const statusSpan = document.createElement("span");
-        statusSpan.className = "mark-status";
-        if (this.markTool === "eraser") {
-            statusSpan.textContent = "消したいマークをタップ、またはドラッグでなぞって消去";
-        } else if (this.markTool === "segment") {
-            statusSpan.textContent = "線分をタップ、または頂点からドラッグ";
-        } else if (this.markTool === "angle") {
-            statusSpan.textContent = "角の内側をタップ、または辺からドラッグして広げる";
-        } else if (this.markTool === "arc") {
-            statusSpan.textContent = "円周上の弧をタップ、または点から円周に沿ってドラッグ";
-        }
-
-
-        colorRow.appendChild(statusSpan);
-        markBar.appendChild(colorRow);
 
         this.container.appendChild(markBar);
 
-        // 1. ブロック追加パレット
+
+        // 1. ブロック追加パレット（スマホでは折りたたみ可能）
+        const isMobile = window.innerWidth <= 860;
+        const showPaletteBody = !isMobile || this.isPaletteOpen || this.steps.length === 0;
+
         const palette = document.createElement("div");
-        palette.className = "builder-palette";
-        palette.innerHTML = `<div class="palette-title">＋ 証明ステップを追加</div>`;
-        const btnRow = document.createElement("div");
-        btnRow.className = "palette-buttons";
-        const addButtons = [
-            { label: "＋ 対象宣言 (△と△において)", action: () => this.addStep("declaration", { declMode: "pair" }) },
-            { label: "＋ 角が等しい (∠=∠)", action: () => this.addStep("equal_angle") },
-            { label: "＋ 辺が等しい (=)", action: () => this.addStep("equal_length") },
-            { label: "＋ 直角 (∠=90°)", action: () => this.addStep("right_angle") },
-            { label: "＋ 平行 (∥)", action: () => this.addStep("parallel") },
-            { label: "＋ 角の足し算・外角・180°", action: () => this.addStep("angle_equation", { eqSubType: "addition" }) },
-            { label: "＋ 中心角 = 2×円周角", action: () => this.addStep("double_angle") },
-            { label: "＋ 辺の足し算 (= +)", action: () => this.addStep("segment_addition") },
-            { label: "★ 合同の結論 (△≡△)", action: () => this.addStep("triangle_relation", { relationType: "congruent" }), isGoal: true },
-            { label: "★ 相似の結論 (△∽△)", action: () => this.addStep("triangle_relation", { relationType: "similar" }), isGoal: true }
-        ];
-        for (const b of addButtons) {
-            const btn = document.createElement("button");
-            btn.type = "button";
-            btn.className = `palette-btn ${b.isGoal ? "goal-btn" : ""}`;
-            btn.textContent = b.label;
-            btn.addEventListener("click", b.action);
-            btnRow.appendChild(btn);
+        palette.className = `builder-palette ${showPaletteBody ? "is-open" : "is-collapsed"}`;
+
+        const paletteHeader = document.createElement("button");
+        paletteHeader.type = "button";
+        paletteHeader.className = "palette-toggle-header";
+        paletteHeader.innerHTML = `
+            <span>＋ 証明ステップを追加</span>
+            <span class="palette-toggle-icon">${showPaletteBody ? "▲ 閉じる" : "▼ 開く"}</span>
+        `;
+        paletteHeader.addEventListener("click", () => {
+            this.isPaletteOpen = !showPaletteBody;
+            this.render();
+        });
+        palette.appendChild(paletteHeader);
+
+        if (showPaletteBody) {
+            const btnRow = document.createElement("div");
+            btnRow.className = "palette-buttons";
+            const addButtons = [
+                { label: "対象宣言 (△と△)", action: () => this.addStep("declaration", { declMode: "pair" }) },
+                { label: "角が等しい (∠=∠)", action: () => this.addStep("equal_angle") },
+                { label: "辺が等しい (=)", action: () => this.addStep("equal_length") },
+                { label: "直角 (∠=90°)", action: () => this.addStep("right_angle") },
+                { label: "平行 (∥)", action: () => this.addStep("parallel") },
+                { label: "角の和・外角・180°", action: () => this.addStep("angle_equation", { eqSubType: "addition" }) },
+                { label: "中心角 = 2×円周角", action: () => this.addStep("double_angle") },
+                { label: "辺の足し算 (= +)", action: () => this.addStep("segment_addition") },
+                { label: "★ 合同の結論 (△≡△)", action: () => this.addStep("triangle_relation", { relationType: "congruent" }), isGoal: true },
+                { label: "★ 相似の結論 (△∽△)", action: () => this.addStep("triangle_relation", { relationType: "similar" }), isGoal: true }
+            ];
+            for (const b of addButtons) {
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = `palette-btn ${b.isGoal ? "goal-btn" : ""}`;
+                btn.textContent = b.label;
+                btn.addEventListener("click", b.action);
+                btnRow.appendChild(btn);
+            }
+            palette.appendChild(btnRow);
         }
-        palette.appendChild(btnRow);
         this.container.appendChild(palette);
+
         // 2. 組み立て中のステップ一覧
         const list = document.createElement("div");
         list.className = "builder-steps";

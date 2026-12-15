@@ -409,3 +409,129 @@ button:disabled {
   }
 
 }
+
+/* ========================================
+   図形キャンバス：ズーム＆移動コントロール（控えめ配置）
+   ======================================== */
+.canvas-wrapper {
+  position: relative;
+}
+
+.zoom-controls {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  gap: 2px;
+  z-index: 10;
+  background-color: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(2px);
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid rgba(203, 213, 225, 0.8);
+  opacity: 0.65; /* 通常時は控えめに */
+  transition: opacity 0.2s, background-color 0.2s;
+}
+
+/* ホバー時や拡大中（.is-zoomed）はクッキリ表示 */
+.zoom-controls:hover,
+.zoom-controls.is-zoomed {
+  opacity: 1;
+  background-color: rgba(255, 255, 255, 0.94);
+}
+
+.zoom-btn {
+  width: 24px;
+  height: 24px;
+  min-height: auto;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  font-weight: 700;
+  background-color: transparent;
+  color: #475569;
+  border: none;
+  border-radius: 4px;
+}
+
+.zoom-btn:hover:not(:disabled) {
+  background-color: #E0F2FE;
+  color: #0369A1;
+}
+
+.zoom-btn.reset-btn {
+  width: auto;
+  padding: 0 5px;
+  font-size: 0.72rem;
+}
+
+/* 100%（未拡大）のときはリセット表示を隠して「－ ＋」だけにする */
+.zoom-controls:not(.is-zoomed) .reset-btn {
+  display: none;
+}
+
+/* ========================================
+   ヘッダー＆問題文の折りたたみコントロール
+   ======================================== */
+.header-toggle-btn {
+  display: none; /* PCでは非表示 */
+  padding: 5px 10px;
+  min-height: 32px;
+  font-size: 0.8rem;
+  background-color: #F0F9FF;
+  color: #0369A1;
+  border: 1px solid #BAE6FD;
+  border-radius: 6px;
+}
+
+.problem-info-box {
+  position: relative;
+}
+
+.problem-info-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.problem-toggle-btn {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  min-height: 24px;
+  font-size: 0.74rem;
+  background-color: #E0F2FE;
+  color: #0369A1;
+  border: 1px solid #BAE6FD;
+  border-radius: 999px;
+}
+
+/* 問題文を折りたたんだ状態（目標の1行だけ残す） */
+.problem-info-box.is-collapsed .problem-details {
+  display: none;
+}
+
+.problem-info-box.is-collapsed .problem-goal-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 860px) {
+  .header-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* スマホでヘッダーを折りたたんだ状態 */
+  .app-header.is-collapsed .header-controls {
+    display: none;
+  }
+
+  .problem-info-box {
+    max-height: none; /* 折りたたみ式にするため固定高さ制限を解除 */
+  }
+}

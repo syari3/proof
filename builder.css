@@ -326,36 +326,71 @@
 }
 
 /* ========================================
-   図形メモ（マーキング）ツールバー
+   図形メモ（マーキング）ツールバー（整理版）
    ======================================== */
 .mark-toolbar {
-  background-color: #FFFBEB;
-  border: 1px solid #FDE68A;
+  background-color: #F8FAFC;
+  border: 1px solid #E2E8F0;
   border-radius: 8px;
-  padding: 8px 10px;
+  padding: 6px 8px;
   margin-bottom: 10px;
   display: flex;
   flex-direction: column;
   gap: 6px;
+  transition: background-color 0.15s, border-color 0.15s;
 }
 
-.mark-tool-row,
-.mark-color-row {
+.mark-toolbar.is-active {
+  background-color: #FFFBEB;
+  border-color: #FCD34D;
+}
+
+.mark-top-row {
   display: flex;
-  flex-wrap: wrap;
+  justify-content: space-between;
   align-items: center;
   gap: 6px;
 }
 
-.mark-label {
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: #92400E;
+/* 証明入力 / 図形メモ のセグメント切替スイッチ */
+.mark-mode-switch {
+  display: inline-flex;
+  background-color: #E2E8F0;
+  padding: 2px;
+  border-radius: 7px;
+  gap: 2px;
 }
 
-.mark-tool-btn {
-  padding: 3px 8px;
-  min-height: auto;
+.mark-switch-btn {
+  padding: 4px 10px;
+  min-height: 28px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: transparent;
+  color: #475569;
+  border-radius: 5px;
+}
+
+.mark-switch-btn.active {
+  background-color: #FFFFFF;
+  color: #0369A1;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.mark-toolbar.is-active .mark-switch-btn.active {
+  color: #B45309;
+}
+
+/* 右側の履歴ボタン群（戻す・やり直す・全消去） */
+.mark-history-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mark-icon-btn {
+  padding: 4px 8px;
+  min-height: 28px;
   font-size: 0.78rem;
   background-color: #FFFFFF;
   color: #475569;
@@ -363,21 +398,59 @@
   border-radius: 6px;
 }
 
-.mark-tool-btn.active {
-  background-color: #D97706;
-  color: #FFFFFF;
-  border-color: #B45309;
-}
-
-.mark-tool-btn.danger:hover {
+.mark-icon-btn.danger:hover:not(:disabled) {
   background-color: #FEE2E2;
   color: #DC2626;
   border-color: #FCA5A5;
 }
 
+/* 図形メモON時のみ展開されるサブパネル */
+.mark-sub-panel {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed #FDE68A;
+}
+
+.mark-pen-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.mark-pen-btn {
+  padding: 4px 8px;
+  min-height: 28px;
+  font-size: 0.76rem;
+  background-color: #FFFFFF;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+}
+
+.mark-pen-btn.active {
+  background-color: #D97706;
+  color: #FFFFFF;
+  border-color: #B45309;
+}
+
+.mark-pen-btn.eraser.active {
+  background-color: #475569;
+  border-color: #334155;
+}
+
+.mark-color-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .color-swatch {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   min-height: auto;
   padding: 0;
   border-radius: 999px;
@@ -391,8 +464,129 @@
   box-shadow: 0 0 0 2px #0F172A;
 }
 
-.mark-status {
-  font-size: 0.76rem;
-  color: #78350F;
-  margin-left: 4px;
+
+/* ========================================
+   スマホ・タブレット向けUI最適化（省スペース＆タップ領域拡大）
+   ======================================== */
+.palette-toggle-header {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: transparent;
+  border: none;
+  padding: 2px 0;
+  min-height: auto;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #0369A1;
+  cursor: pointer;
+}
+
+.palette-toggle-icon {
+  font-size: 0.75rem;
+  color: #64748B;
+  font-weight: 600;
+}
+
+.builder-palette.is-open .palette-toggle-header {
+  margin-bottom: 8px;
+}
+
+@media (min-width: 861px) {
+  .palette-toggle-header {
+    cursor: default;
+  }
+  .palette-toggle-icon {
+    display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  /* ツールバー全体の余白を少し詰める */
+  .mark-toolbar {
+    padding: 6px;
+    gap: 6px;
+  }
+
+  /* 1段目：スイッチと履歴ボタンが狭い画面でも横並びで収まるように調整 */
+  .mark-switch-btn {
+    padding: 4px 8px;
+    font-size: 0.75rem;
+    min-height: 30px;
+  }
+
+  .mark-icon-btn {
+    padding: 4px 6px;
+    font-size: 0.75rem;
+    min-height: 30px;
+  }
+
+  /* 2段目：ペン6種（上）と色6種（下）をスッキリ縦2段に揃える */
+  .mark-sub-panel {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .mark-pen-row {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr); /* 6つのペンを均等幅で1行に並べる */
+    gap: 3px;
+  }
+
+  .mark-pen-btn {
+    padding: 5px 2px;
+    font-size: 0.72rem;
+    min-height: 32px;
+    text-align: center;
+  }
+
+  .mark-color-row {
+    justify-content: space-between;
+    padding: 2px 6px 0;
+  }
+
+  .color-swatch {
+    width: 26px; /* スマホの指でも押しやすいように少し大きめ */
+    height: 26px;
+  }
+
+  /* ステップ追加ボタンを2列グリッドにして指で押しやすく整理 */
+  .palette-buttons {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .palette-btn {
+    padding: 8px 6px;
+    font-size: 0.78rem;
+    min-height: 36px;
+    text-align: center;
+  }
+
+  /* 空欄セレクト（□）と操作ボタンを指で押しやすいサイズに拡大 */
+  .slot-select {
+    min-height: 34px;
+    padding: 2px 6px;
+    font-size: 0.92rem;
+  }
+
+  .rule-select,
+  .cond-select {
+    min-height: 34px;
+    font-size: 0.84rem;
+    max-width: 100%;
+  }
+
+  .icon-btn {
+    min-height: 30px;
+    padding: 3px 8px;
+  }
+
+  .dep-chip {
+    padding: 4px 8px;
+    font-size: 0.82rem;
+  }
 }
