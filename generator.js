@@ -1637,7 +1637,7 @@ export async function generateTargetDrivenProblem(difficulty = "normal", onProgr
                 }
 
 
-                const finalGeo = cleanupUnusedPointsAndSegments({ ...candidateGeo, goal }, proofSteps);
+                                const finalGeo = cleanupUnusedPointsAndSegments({ ...candidateGeo, goal }, proofSteps);
 
                 // 完成した問題に対して、点同士が離れて見やすくなるように角度を微調整する
                 let bestGeo = finalGeo;
@@ -1676,10 +1676,26 @@ export async function generateTargetDrivenProblem(difficulty = "normal", onProgr
                 );
                 if (hasIsolatedPoint) continue;
 
-                // ★追加：お掃除後の図形で再推論し、もし線分を消しすぎて失敗したら元の線分を復元して救済する！
-                const verifyGeo = (targetGeometry, paramT) => {
+                // ★高速＆完全一致検証：app.js と全く同じ手順で最終確認（1回だけ実行）
+                const verifyAsProduction = (targetGeometry) => {
                     try {
-                        const inf = runInference(targetGeometry, { P: paramT });
+                        // 1. app.js と同じように findDynamicParameter を再実行（別解に飛ばないか確認）
+                        const prodT = findDynamicParameter(targetGeometry);
+                        if (prodT < 0.1 || prodT > 0.9) return null;
+
+                        // 2. app.js のスライダー丸め（1000分割）と同じ値を再現
+                        const sliderT = Math.round(prodT * 1000) / 1000;
+                        if (!isValidGeometrySnapshot(targetGeometry, sliderT, true)) return null;
+
+                        // 3. 本番と完全に同じ引数で推論を実行
+                        const inf = runInference(targetGeometry, { P: sliderT });
+                        if (!inf.proofSteps || inf.proofSteps.length === 0) return null;
+
+                        // 設定条件（動点条件）がちゃんと使われているか最終確認
+                        if (!inf.proofSteps.some(s => s.source === "condition" || s.reason?.includes("設定条件") || s.reason?.includes("構築条件"))) {
+                            return null;
+                        }
+
                         const gFact = inf.results.find(r => {
                             if (r.type !== targetGeometry.goal.type) return false;
                             if (r.type === "equal_length") {
@@ -1689,29 +1705,43 @@ export async function generateTargetDrivenProblem(difficulty = "normal", onProgr
                             const gKey = targetGeometry.goal.triangles.map(tri => [...tri].sort().join("")).sort().join("=");
                             return rKey === gKey;
                         });
-                        if (!gFact) return null;
-                        const steps = buildProofPath(inf.results, targetGeometry.goal, inf.points);
-                        if (!steps) return null;
-                        if (!steps.some(s => s.source === "condition" || s.reason?.includes("設定条件") || s.reason?.includes("構築条件"))) {
-                            return null;
-                        }
-                        return { steps, conclusion: gFact.conclusion };
+
+                        return {
+                            steps: inf.proofSteps,
+                            conclusion: gFact?.conclusion ?? "",
+                            finalT: prodT
+                        };
                     } catch {
                         return null;
                     }
                 };
 
-                // まずはスッキリさせたお掃除後の図形でテスト
-                let verified = verifyGeo(bestGeo, bestT);
+                // まずはスッキリさせたお掃除後の図形で本番同等テスト
+                let verified = verifyAsProduction(bestGeo);
 
-                // もし失敗、またはステップ数が範囲外になってしまったら、残っている点同士の「元の線分」を復元して再テスト！
+                // もし線分を消しすぎて失敗・ステップ数変動していたら、残っている点同士の元の線分を復元して再テスト
                 if (!verified || verified.steps.length < config.minSteps || verified.steps.length > config.maxSteps) {
-                    const validIds = new Set(Object.keys(bestGeo.points));
-                    // ※リネーム前の元の線分を復元するため、リネームが発生していない場合のみ安全に復元
-                    const restoredSegments = candidateGeo.segments.filter(([a, b]) => validIds.has(a) && validIds.has(b));
-                    if (restoredSegments.length > bestGeo.segments.length) {
-                        const restoredGeo = { ...bestGeo, segments: restoredSegments };
-                        const retryVerified = verifyGeo(restoredGeo, bestT);
+                    const validIds = Object.keys(bestGeo.points);
+                    const existingSegSet = new Set(bestGeo.segments.map(s => [...s].sort().join("-")));
+                    const extraSegments = [];
+
+                    // 残っている点ペアのうち、元々描画されていた線分を補完
+                    for (let i = 0; i < validIds.length; i++) {
+                        for (let j = i + 1; j < validIds.length; j++) {
+                            const pair = [validIds[i], validIds[j]];
+                            const key = [...pair].sort().join("-");
+                            if (!existingSegSet.has(key) && hasSegment(candidateGeo.segments, pair[0], pair[1])) {
+                                extraSegments.push(pair);
+                            }
+                        }
+                    }
+
+                    if (extraSegments.length > 0) {
+                        const restoredGeo = {
+                            ...bestGeo,
+                            segments: [...bestGeo.segments, ...extraSegments]
+                        };
+                        const retryVerified = verifyAsProduction(restoredGeo);
                         if (retryVerified && retryVerified.steps.length >= config.minSteps && retryVerified.steps.length <= config.maxSteps) {
                             bestGeo = restoredGeo;
                             verified = retryVerified;
@@ -1721,6 +1751,7 @@ export async function generateTargetDrivenProblem(difficulty = "normal", onProgr
 
                 if (!verified) continue;
 
+                // ★本番の確定ステップ数で難易度範囲を再チェック
                 if (verified.steps.length < config.minSteps || verified.steps.length > config.maxSteps) {
                     stats.fail_step4_stepCount++;
                     continue;
@@ -1728,41 +1759,19 @@ export async function generateTargetDrivenProblem(difficulty = "normal", onProgr
 
                 const problemObj = {
                     attempt,
-                    t: bestT,
+                    t: verified.finalT, // ★本番で確定した t を渡す
                     difficultyLabel: config.label,
                     geometry: bestGeo,
                     goalConclusion: verified.conclusion,
-                    stepCount: verified.steps.length,
+                    stepCount: verified.steps.length, // ★本番と100%一致するステップ数
                     proofSteps: verified.steps
                 };
 
-                // 目標のステップ数に収まっていれば即リターン！
-                if (verified.steps.length >= config.minSteps && verified.steps.length <= config.maxSteps) {
-                    console.log("【成功時の統計】", stats);
-
-                    return problemObj;
-                }
-
-                // もし範囲外だった場合は統計を増やし、万が一の近似解（bestFallback）として保存しておく
-                stats.fail_step4_stepCount++;
-                if (verified.steps.length >= 4) {
-                    if (
-                        !bestFallback ||
-                        Math.abs(verified.steps.length - config.targetSteps) <
-                        Math.abs(bestFallback.stepCount - config.targetSteps)
-                    ) {
-                        bestFallback = problemObj;
-                    }
-                }
+                console.log("【成功時の統計】", stats);
+                return problemObj;
             }
         }
     }
-
-    console.warn("【生成失敗：原因の内訳】");
-    console.table(stats);
-
-
-
 
     if (bestFallback) {
         return { ...bestFallback, difficultyLabel: `${config.label}（近似）` };
