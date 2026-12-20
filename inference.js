@@ -1402,7 +1402,7 @@ function extractTriangleSimilarityFacts(
               conditionName: "2組の辺の比とその間の角がそれぞれ等しい",
               extraReason: `（${s1_a}=${s1_b}、${s2_a}=${s2_b} より ${s1_a}:${s2_a} = ${s1_b}:${s2_b}）`,
               usedDeps: [...aRes[vIdx].deps, ...seg1Res.deps, ...seg2Res.deps],
-              items: [seg1Res, seg2Res] // ★追加
+              items: [aRes[vIdx], seg1Res, seg2Res] // ★追加
             });
           }
         }
@@ -2116,6 +2116,7 @@ function extractEqualLengthResults(facts) {
 
     results.push({
       type: "equal_length",
+      source: fact.source,
       segments,
       triangle: fact.triangle,
       equalAngles: fact.equalAngles,
@@ -4065,7 +4066,7 @@ function deduceSegmentEquations(facts, segmentAdditions) {
     });
   }
 
-  for (let i = 0; i < equations.length; i++) {
+    for (let i = 0; i < equations.length; i++) {
     for (let j = i + 1; j < equations.length; j++) {
       const eq1 = equations[i];
       const eq2 = equations[j];
@@ -4080,7 +4081,29 @@ function deduceSegmentEquations(facts, segmentAdditions) {
       if (isLeftSame && !uf.isSame(eq1.whole, eq2.whole)) {
         const w1 = keyToSegment.get(eq1.whole).join("");
         const w2 = keyToSegment.get(eq2.whole).join("");
-        const partDeps = sorted1.flatMap((k1, idx) => uf.getReasonIds(k1, sorted2[idx]));
+
+        const bridgeEqualities = [];
+        const partDeps = [];
+
+        sorted1.forEach((k1, idx) => {
+          const k2 = sorted2[idx];
+          const rIds = uf.getReasonIds(k1, k2);
+          partDeps.push(...rIds);
+
+          // 2つ以上のステップを経由して等しくなっている場合、中間ステップ候補として記録
+          if (rIds.length >= 2) {
+            const s1 = keyToSegment.get(k1);
+            const s2 = keyToSegment.get(k2);
+            bridgeEqualities.push({
+              type: "equal_length",
+              segments: [s1, s2],
+              conclusion: `${s1.join("")} = ${s2.join("")}`,
+              reason: "等長関係の推移律より",
+              rule: "等長関係の推移律",
+              dependencies: rIds
+            });
+          }
+        });
 
         addNewEqualLength(
           eq1.whole,
@@ -4089,6 +4112,9 @@ function deduceSegmentEquations(facts, segmentAdditions) {
           "等式の性質（和）",
           [eq1.id, eq2.id, ...partDeps]
         );
+        if (bridgeEqualities.length > 0 && newFacts.length > 0) {
+          newFacts.at(-1).bridgeEqualities = bridgeEqualities;
+        }
       }
 
       // パターンB：差の等しさ
@@ -4096,13 +4122,29 @@ function deduceSegmentEquations(facts, segmentAdditions) {
         const unmatched1 = [...eq1.parts];
         const unmatched2 = [...eq2.parts];
         const matchedPartDeps = [];
+        const bridgeEqualities = [];
 
         for (let p1 = unmatched1.length - 1; p1 >= 0; p1--) {
           const k1 = unmatched1[p1];
           const matchIdx = unmatched2.findIndex(k2 => uf.isSame(k1, k2));
           if (matchIdx !== -1) {
             const k2 = unmatched2[matchIdx];
-            matchedPartDeps.push(...uf.getReasonIds(k1, k2));
+            const rIds = uf.getReasonIds(k1, k2);
+            matchedPartDeps.push(...rIds);
+
+            if (rIds.length >= 2) {
+              const s1 = keyToSegment.get(k1);
+              const s2 = keyToSegment.get(k2);
+              bridgeEqualities.push({
+                type: "equal_length",
+                segments: [s1, s2],
+                conclusion: `${s1.join("")} = ${s2.join("")}`,
+                reason: "等長関係の推移律より",
+                rule: "等長関係の推移律",
+                dependencies: rIds
+              });
+            }
+
             unmatched1.splice(p1, 1);
             unmatched2.splice(matchIdx, 1);
           }
@@ -4117,6 +4159,22 @@ function deduceSegmentEquations(facts, segmentAdditions) {
             const r2Name = keyToSegment.get(rem2).join("");
             const wholeDeps = uf.getReasonIds(eq1.whole, eq2.whole);
 
+            // 全体（whole）同士も2ステップ以上経由していれば中間ステップ化
+            if (wholeDeps.length >= 2) {
+              const w1 = keyToSegment.get(eq1.whole);
+              const w2 = keyToSegment.get(eq2.whole);
+              if (w1 && w2) {
+                bridgeEqualities.push({
+                  type: "equal_length",
+                  segments: [w1, w2],
+                  conclusion: `${w1.join("")} = ${w2.join("")}`,
+                  reason: "等長関係の推移律より",
+                  rule: "等長関係の推移律",
+                  dependencies: wholeDeps
+                });
+              }
+            }
+
             addNewEqualLength(
               rem1,
               rem2,
@@ -4124,6 +4182,9 @@ function deduceSegmentEquations(facts, segmentAdditions) {
               "等式の性質（差）",
               [eq1.id, eq2.id, ...wholeDeps, ...matchedPartDeps]
             );
+            if (bridgeEqualities.length > 0 && newFacts.length > 0) {
+              newFacts.at(-1).bridgeEqualities = bridgeEqualities;
+            }
           }
         }
       }
