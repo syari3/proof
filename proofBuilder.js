@@ -136,6 +136,32 @@ export class ProofBuilderController {
         this.render();
     }
 
+
+    exportState() {
+        return {
+            steps: structuredClone(this.steps),
+            focusedStepIdx: this.focusedStepIdx,
+            focusedTarget: structuredClone(this.focusedTarget)
+        };
+    }
+
+    importState(saved) {
+        if (!saved || !Array.isArray(saved.steps)) {
+            this.reset();
+            return;
+        }
+        this.steps = structuredClone(saved.steps);
+        this.focusedStepIdx = Math.min(
+            Math.max(0, saved.focusedStepIdx ?? 0),
+            Math.max(0, this.steps.length - 1)
+        );
+        this.focusedTarget = saved.focusedTarget ?? { area: "main", index: 0 };
+        this.gradeResult = null;
+        this.pendingMarkPoints = [];
+        this.render();
+        this.syncHighlight();
+    }
+
     // SVG上のマウス/タッチ座標を取得（viewBoxのズーム・パン・画面サイズ比に完全対応）
     getSvgCoords(e) {
         const ctm = this.svgElement.getScreenCTM();

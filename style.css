@@ -535,3 +535,198 @@ button:disabled {
     max-height: none; /* 折りたたみ式にするため固定高さ制限を解除 */
   }
 }
+
+
+/* ========================================
+   保存・読み込みボタン＆モーダルUI
+   ======================================== */
+.save-load-wrapper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.json-io-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.json-io-group button {
+  padding: 5px 10px;
+  font-size: 0.82rem;
+  min-height: 34px;
+  white-space: nowrap;
+}
+
+.saved-note-banner {
+  background-color: #FEF3C7;
+  color: #92400E;
+  font-weight: 700;
+  font-size: 0.82rem;
+  padding: 4px 8px;
+  border-radius: 5px;
+  margin-bottom: 6px;
+}
+
+/* モーダル共通 */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 100;
+}
+
+.modal-box {
+  background-color: #FFFFFF;
+  border-radius: 12px;
+  padding: 18px 20px;
+  width: 100%;
+  max-width: 440px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.15);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.modal-box.modal-box-wide {
+  max-width: 600px;
+  max-height: 82vh;
+}
+
+.modal-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #E2E8F0;
+  padding-bottom: 8px;
+}
+
+.modal-title {
+  font-size: 1.02rem;
+  color: #0369A1;
+  margin: 0;
+}
+
+.modal-desc {
+  font-size: 0.82rem;
+  color: #64748B;
+}
+
+.modal-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #334155;
+  margin-top: 2px;
+}
+
+.modal-input,
+.modal-textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-family: inherit;
+}
+
+.modal-input:focus,
+.modal-textarea:focus {
+  outline: none;
+  border-color: #0284C7;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+/* 保存一覧リスト */
+.saved-list-container {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 4px;
+}
+
+.saved-item-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background-color: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+}
+
+.saved-item-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.saved-item-title {
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: #0F172A;
+}
+
+.saved-item-meta {
+  font-size: 0.76rem;
+  color: #64748B;
+  margin-top: 2px;
+}
+
+.saved-item-memo {
+  font-size: 0.8rem;
+  color: #334155;
+  margin-top: 4px;
+  background-color: #FFFFFF;
+  padding: 4px 8px;
+  border-radius: 4px;
+  border: 1px solid #E2E8F0;
+}
+
+.saved-item-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.saved-item-actions button {
+  padding: 5px 10px;
+  font-size: 0.8rem;
+  min-height: 32px;
+}
+
+@media (max-width: 860px) {
+  .save-load-wrapper {
+    width: 100%;
+    flex-direction: column;
+  }
+
+  .json-io-group {
+    width: 100%;
+  }
+
+  .json-io-group button {
+    flex: 1;
+  }
+
+  .saved-item-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .saved-item-actions {
+    justify-content: flex-end;
+  }
+}

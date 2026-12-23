@@ -1736,7 +1736,7 @@ function setupSelfSolveMode() {
     inferenceResults.style.display = "none";
     proofBuilder.render();
   };
-  switchToSolveMode = switchToSolve; 
+  switchToSolveMode = switchToSolve;
 
   // タブの見た目と表示エリアだけを「推論モード」にする関数
   syncAutoTabUI = () => {
@@ -1759,3 +1759,343 @@ function setupSelfSolveMode() {
 }
 
 setupSelfSolveMode();
+
+
+// ========================================
+// 問題の保存・復元（JSONファイル ＆ localStorage）
+// ========================================
+const LOCAL_STORAGE_KEY = "proof_maker_saved_problems_v1";
+
+// 現在の問題・動点位置・図形メモ・証明ステップを1つのデータにまとめる
+function createProblemSnapshot(title = "", memo = "") {
+  return {
+    version: 2,
+    geometry: structuredClone(currentGeometry),
+    savedMeta: {
+      title: title.trim() || "無題の問題",
+      memo: memo.trim(),
+      savedAt: new Date().toISOString(),
+      parameter: getParameter(),
+      manualMarks: structuredClone(manualMarks),
+      builderState: proofBuilder ? proofBuilder.exportState() : null
+    }
+  };
+}
+
+// スナップショット（JSONファイル・localStorage共通）を画面に復元する
+function restoreProblemSnapshot(rawData) {
+  // 旧形式（geometry直下）と新形式（{ geometry, savedMeta }）の両方に対応
+  const geometry = rawData.geometry ? structuredClone(rawData.geometry) : structuredClone(rawData);
+  const meta = rawData.savedMeta ?? {};
+
+  if (!geometry || typeof geometry !== "object" || !geometry.points || !geometry.circles || !geometry.segments) {
+    throw new Error("問題データの形式が正しくありません。");
+  }
+
+  delete geometry.savedMeta;
+
+  activeHighlightSegments = null;
+  activeHighlightArcs = null;
+  activeHighlightAngles = null;
+  activeHighlightRightAngles = null;
+  activeHighlightParallelLines = null;
+  activeHighlightEqualSegments = null;
+  markUndoStack = [];
+  markRedoStack = [];
+  previewMark = null;
+  resetZoom();
+
+  // 図形メモの復元
+  manualMarks = Array.isArray(meta.manualMarks) ? structuredClone(meta.manualMarks) : [];
+  currentGeometry = geometry;
+
+  // 動点Pの復元
+  const hasDynamicPoint =
+    geometry.points?.P?.type === "dynamic_on_segment" ||
+    geometry.points?.P?.type === "dynamic_on_arc";
+
+  dynamicPointControls.style.display = hasDynamicPoint ? "block" : "none";
+  fitConditionButton.style.display = hasDynamicPoint && geometry.condition ? "block" : "none";
+
+  if (hasDynamicPoint) {
+    let initialT = typeof meta.parameter === "number" ? meta.parameter : 0.5;
+    if (typeof meta.parameter !== "number" && geometry.condition) {
+      try {
+        initialT = findDynamicParameter(geometry);
+      } catch {
+        initialT = 0.5;
+      }
+    }
+    pointSlider.value = Math.round(initialT * 1000);
+    pointValue.textContent = getParameter().toFixed(3);
+  }
+
+  drawGeometry();
+  updateProblemInfo(currentGeometry);
+
+  // 保存されていたタイトル・メモがあれば問題文エリアの上部に表示
+  if (problemInfo && (meta.title || meta.memo)) {
+    const noteDiv = document.createElement("div");
+    noteDiv.className = "saved-note-banner";
+    const safeTitle = meta.title ? `📌 ${meta.title}` : "";
+    const safeMemo = meta.memo ? `（${meta.memo}）` : "";
+    noteDiv.textContent = `${safeTitle} ${safeMemo}`.trim();
+    problemInfo.prepend(noteDiv);
+  }
+
+  // 組み立て途中の証明ステップを復元
+  if (proofBuilder && meta.builderState) {
+    proofBuilder.importState(meta.builderState);
+  }
+}
+
+// localStorage 読み書きヘルパー
+function getLocalSaves() {
+  try {
+    const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+function setLocalSaves(list) {
+  localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(list));
+}
+
+// タイトル・メモ入力ダイアログを表示して保存先（JSON or localStorage）を実行
+function openSaveDialog(targetMode) {
+  if (!currentGeometry) {
+    alert("保存できる問題データがありません。");
+    return;
+  }
+
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+
+  const dialog = document.createElement("div");
+  dialog.className = "modal-box";
+
+  const modeLabel = targetMode === "json" ? "📁 デバイスにJSON保存" : "ブラウザ（localStorage）に保存";
+  dialog.innerHTML = `
+    <h3 class="modal-title">${modeLabel}</h3>
+    <p class="modal-desc">現在の図形・図形メモ・組み立て途中の証明ステップをまとめて保存します。</p>
+    <label class="modal-label">タイトル（任意）</label>
+    <input type="text" class="modal-input" id="saveTitleInput" placeholder="例：相似の応用問題・練習1">
+    <label class="modal-label">メモ（任意）</label>
+    <textarea class="modal-textarea" id="saveMemoInput" rows="2" placeholder="例：補助線を使わずに円周角で解く"></textarea>
+    <div class="modal-actions">
+      <button type="button" class="btn-secondary" id="cancelSaveBtn">キャンセル</button>
+      <button type="button" class="btn-primary" id="confirmSaveBtn">保存する</button>
+    </div>
+  `;
+
+  overlay.appendChild(dialog);
+  document.body.appendChild(overlay);
+
+  const titleInput = dialog.querySelector("#saveTitleInput");
+  const memoInput = dialog.querySelector("#saveMemoInput");
+  titleInput.focus();
+
+  const close = () => overlay.remove();
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) close();
+  });
+  dialog.querySelector("#cancelSaveBtn").addEventListener("click", close);
+
+  dialog.querySelector("#confirmSaveBtn").addEventListener("click", () => {
+    const title = titleInput.value;
+    const memo = memoInput.value;
+    const snapshot = createProblemSnapshot(title, memo);
+
+    if (targetMode === "json") {
+      const jsonStr = JSON.stringify(snapshot, null, 2);
+      const blob = new Blob([jsonStr], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+
+      const safeFileTitle = (title.trim() || "proof_problem").replace(/[\\/:*?"<>|]/g, "_");
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
+
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${safeFileTitle}_${stamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      close();
+    } else {
+      try {
+        const list = getLocalSaves();
+        list.unshift({
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          data: snapshot
+        });
+        setLocalSaves(list);
+        close();
+        alert("ブラウザに保存しました！");
+      } catch (err) {
+        console.error(err);
+        alert("ブラウザの保存容量上限に達したため保存できませんでした。");
+      }
+    }
+  });
+}
+
+// localStorage 一覧モーダル（読み込み・削除・JSONエクスポート）
+function openLocalStorageModal() {
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+
+  const dialog = document.createElement("div");
+  dialog.className = "modal-box modal-box-wide";
+
+  const renderList = () => {
+    const list = getLocalSaves();
+    dialog.innerHTML = `
+      <div class="modal-header-row">
+        <h3 class="modal-title">ブラウザ保存一覧（${list.length}件）</h3>
+        <button type="button" class="icon-btn" id="closeListModalBtn">✕ 閉じる</button>
+      </div>
+      <div class="saved-list-container" id="savedListContainer"></div>
+    `;
+
+    dialog.querySelector("#closeListModalBtn").addEventListener("click", () => overlay.remove());
+    const container = dialog.querySelector("#savedListContainer");
+
+    if (list.length === 0) {
+      container.innerHTML = `<p class="placeholder-text" style="padding: 16px 0;">保存されている問題はありません。</p>`;
+      return;
+    }
+
+    list.forEach((item, index) => {
+      const meta = item.data?.savedMeta ?? {};
+      const dateStr = meta.savedAt
+        ? new Date(meta.savedAt).toLocaleString("ja-JP", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+        : "";
+      const stepCount = meta.builderState?.steps?.length ?? 0;
+      const markCount = meta.manualMarks?.length ?? 0;
+
+      const card = document.createElement("div");
+      card.className = "saved-item-card";
+      card.innerHTML = `
+        <div class="saved-item-main">
+          <div class="saved-item-title">${meta.title || "無題の問題"}</div>
+          <div class="saved-item-meta">保存日時: ${dateStr} ／ 証明ステップ: ${stepCount}個 ／ 図形メモ: ${markCount}個</div>
+          ${meta.memo ? `<div class="saved-item-memo">${meta.memo}</div>` : ""}
+        </div>
+        <div class="saved-item-actions">
+          <button type="button" class="btn-primary load-item-btn">読込</button>
+          <button type="button" class="btn-secondary export-item-btn">JSON化</button>
+          <button type="button" class="icon-btn danger delete-item-btn">削除</button>
+        </div>
+      `;
+
+      // 読込
+      card.querySelector(".load-item-btn").addEventListener("click", () => {
+        try {
+          restoreProblemSnapshot(item.data);
+          overlay.remove();
+        } catch (err) {
+          alert(`読み込みに失敗しました：${err.message}`);
+        }
+      });
+
+      // 個別JSONダウンロード
+      card.querySelector(".export-item-btn").addEventListener("click", () => {
+        const blob = new Blob([JSON.stringify(item.data, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const safeName = (meta.title || "proof_problem").replace(/[\\/:*?"<>|]/g, "_");
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${safeName}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      });
+
+      // 削除
+      card.querySelector(".delete-item-btn").addEventListener("click", () => {
+        if (!confirm(`「${meta.title || "無題の問題"}」を削除しますか？`)) return;
+        const current = getLocalSaves();
+        current.splice(index, 1);
+        setLocalSaves(current);
+        renderList();
+      });
+
+      container.appendChild(card);
+    });
+  };
+
+  overlay.appendChild(dialog);
+  document.body.appendChild(overlay);
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) overlay.remove();
+  });
+
+  renderList();
+}
+
+function setupSaveLoadControls() {
+  const headerControls = document.querySelector(".header-controls");
+  if (!headerControls || headerControls.querySelector(".save-load-wrapper")) return;
+
+  const wrapper = document.createElement("div");
+  wrapper.className = "save-load-wrapper";
+
+  // 1. ブラウザ（localStorage）保存グループ
+  const localGroup = document.createElement("div");
+  localGroup.className = "control-group json-io-group";
+
+  const localSaveBtn = document.createElement("button");
+  localSaveBtn.type = "button";
+  localSaveBtn.className = "btn-secondary";
+  localSaveBtn.textContent = "ブラウザ保存";
+  localSaveBtn.addEventListener("click", () => openSaveDialog("local"));
+  const localListBtn = document.createElement("button");
+  localListBtn.type = "button";
+  localListBtn.className = "btn-secondary";
+  localListBtn.textContent = "保存一覧";
+  localListBtn.addEventListener("click", openLocalStorageModal);
+  localGroup.append(localSaveBtn, localListBtn);
+  // 2. JSONファイル保存・読込グループ
+  const jsonGroup = document.createElement("div");
+  jsonGroup.className = "control-group json-io-group";
+  const jsonSaveBtn = document.createElement("button");
+  jsonSaveBtn.type = "button";
+  jsonSaveBtn.className = "btn-secondary";
+  jsonSaveBtn.textContent = "JSON保存";
+  jsonSaveBtn.addEventListener("click", () => openSaveDialog("json"));
+  const fileInput = document.createElement("input");
+  fileInput.type = "file";
+  fileInput.accept = ".json,application/json";
+  fileInput.style.display = "none";
+  const jsonLoadBtn = document.createElement("button");
+  jsonLoadBtn.type = "button";
+  jsonLoadBtn.className = "btn-secondary";
+  jsonLoadBtn.textContent = "JSON読込";
+  jsonLoadBtn.addEventListener("click", () => {
+    fileInput.value = "";
+    fileInput.click();
+  });
+  fileInput.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      restoreProblemSnapshot(parsed);
+    } catch (err) {
+      console.error(err);
+      alert(`JSONの読み込みに失敗しました：\n${err.message}`);
+    }
+  });
+  jsonGroup.append(jsonSaveBtn, jsonLoadBtn, fileInput);
+  wrapper.append(localGroup, jsonGroup);
+  headerControls.appendChild(wrapper);
+}
+setupSaveLoadControls();
