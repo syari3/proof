@@ -2,7 +2,7 @@ import {
     runInference,
     normalizeAngle,
     normalizeEqualAnglePair,
-    normalizeSegment,  
+    normalizeSegment,
     normalizeEqualLength,
     normalizeLine,
     normalizeParallel,
@@ -479,6 +479,8 @@ export function gradeUserProof(geometry, dynamicValues, userSteps) {
         if (step.kind === "equal_angle") {
             const ang1 = [step.slots[0], step.slots[1], step.slots[2]];
             const ang2 = [step.slots[3], step.slots[4], step.slots[5]];
+            const isSameAng = normalizeAngle(ang1, points) === normalizeAngle(ang2, points);
+
             if (isSameAng) {
                 if (step.rule === "common") {
                     validStepMap.set(stepNum, step);
