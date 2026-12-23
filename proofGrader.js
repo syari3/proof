@@ -479,8 +479,21 @@ export function gradeUserProof(geometry, dynamicValues, userSteps) {
         if (step.kind === "equal_angle") {
             const ang1 = [step.slots[0], step.slots[1], step.slots[2]];
             const ang2 = [step.slots[3], step.slots[4], step.slots[5]];
-            if (normalizeAngle(ang1, points) === normalizeAngle(ang2, points)) {
-                stepEvaluations.push({ stepNum, ok: false, message: "まったく同じ角同士を比較しています。" });
+            if (isSameAng) {
+                if (step.rule === "common") {
+                    validStepMap.set(stepNum, step);
+                    stepEvaluations.push({
+                        stepNum,
+                        ok: true,
+                        message: `OK！ 共通な角として ∠${ang1.join("")} = ∠${ang2.join("")} が成り立ちます。`
+                    });
+                } else {
+                    stepEvaluations.push({
+                        stepNum,
+                        ok: false,
+                        message: "まったく同じ角同士を比較しています（共通な角の場合は理由で「共通より」を選んでください）。"
+                    });
+                }
                 return;
             }
             const matchedFacts = results.filter(
@@ -606,8 +619,41 @@ export function gradeUserProof(geometry, dynamicValues, userSteps) {
         } else if (step.kind === "equal_length") {
             const seg1 = [step.slots[0], step.slots[1]];
             const seg2 = [step.slots[2], step.slots[3]];
-            if ([...seg1].sort().join("") === [...seg2].sort().join("")) {
-                stepEvaluations.push({ stepNum, ok: false, message: `まったく同じ辺同士を比較しています。` });
+            const isSameSeg = [...seg1].sort().join("") === [...seg2].sort().join("");
+
+            if (isSameSeg) {
+                if (step.rule === "common") {
+                    // 図形上に実際に描かれている線分かどうかも念のため確認
+                    const isDrawn = results.some(
+                        (r) =>
+                            r.type === "segment_addition" ||
+                            (r.type === "equal_length" && isSameSegmentPair(r.segments, [seg1, seg2]))
+                    ) || (geometry.segments ?? []).some(
+                        ([a, b]) => [a, b].sort().join("") === [...seg1].sort().join("")
+                    );
+
+                    if (!isDrawn) {
+                        stepEvaluations.push({
+                            stepNum,
+                            ok: false,
+                            message: `この図形には辺 ${seg1.join("")} が描かれていません。`
+                        });
+                        return;
+                    }
+
+                    validStepMap.set(stepNum, step);
+                    stepEvaluations.push({
+                        stepNum,
+                        ok: true,
+                        message: `OK！ 共通な辺として ${seg1.join("")} = ${seg2.join("")} が成り立ちます。`
+                    });
+                } else {
+                    stepEvaluations.push({
+                        stepNum,
+                        ok: false,
+                        message: "まったく同じ辺同士を比較しています（共通な辺の場合は理由で「共通より」を選んでください）。"
+                    });
+                }
                 return;
             }
             const matchedFacts = results.filter(
