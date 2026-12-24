@@ -1048,7 +1048,7 @@ async function loadGeometry(year) {
     markRedoStack = [];
     resetZoom();
 
-
+    currentLocalSaveId = null;
     currentGeometry = geometry;
 
     // 動点Pが定義されているか確認
@@ -1568,7 +1568,7 @@ if (generateProblemButton) {
       markRedoStack = [];
       resetZoom();
 
-
+      currentLocalSaveId = null;
       currentGeometry = generated.geometry;
 
       dynamicPointControls.style.display = "block";
@@ -1765,6 +1765,7 @@ setupSelfSolveMode();
 // 問題の保存・復元（JSONファイル ＆ localStorage）
 // ========================================
 const LOCAL_STORAGE_KEY = "proof_maker_saved_problems_v1";
+let currentLocalSaveId = null; // ★追加：現在読み込んでいる（または保存した）ブラウザ保存データのID
 
 // 現在の問題・動点位置・図形メモ・証明ステップを1つのデータにまとめる
 function createProblemSnapshot(title = "", memo = "") {
@@ -1783,7 +1784,7 @@ function createProblemSnapshot(title = "", memo = "") {
 }
 
 // スナップショット（JSONファイル・localStorage共通）を画面に復元する
-function restoreProblemSnapshot(rawData) {
+function restoreProblemSnapshot(rawData, localId = null) {
   // 旧形式（geometry直下）と新形式（{ geometry, savedMeta }）の両方に対応
   const geometry = rawData.geometry ? structuredClone(rawData.geometry) : structuredClone(rawData);
   const meta = rawData.savedMeta ?? {};
@@ -1793,6 +1794,7 @@ function restoreProblemSnapshot(rawData) {
   }
 
   delete geometry.savedMeta;
+  currentLocalSaveId = localId; // ★ブラウザ保存から読み込んだ場合はIDを保持（JSON読込ならnull）
 
   activeHighlightSegments = null;
   activeHighlightArcs = null;
@@ -1871,6 +1873,12 @@ function openSaveDialog(targetMode) {
     return;
   }
 
+  const list = targetMode === "local" ? getLocalSaves() : [];
+  const existingItem =
+    targetMode === "local" && currentLocalSaveId
+      ? list.find((item) => item.id === currentLocalSaveId)
+      : null;
+
   const overlay = document.createElement("div");
   overlay.className = "modal-overlay";
 
@@ -1878,9 +1886,25 @@ function openSaveDialog(targetMode) {
   dialog.className = "modal-box";
 
   const modeLabel = targetMode === "json" ? "📁 デバイスにJSON保存" : "ブラウザ（localStorage）に保存";
+  const defaultTitle = existingItem?.data?.savedMeta?.title ?? "";
+  const defaultMemo = existingItem?.data?.savedMeta?.memo ?? "";
+
   dialog.innerHTML = `
     <h3 class="modal-title">${modeLabel}</h3>
     <p class="modal-desc">現在の図形・図形メモ・組み立て途中の証明ステップをまとめて保存します。</p>
+    ${existingItem
+      ? `
+      <div class="save-mode-radios" style="display:flex; gap:12px; background:#F0F9FF; padding:8px 10px; border-radius:8px; border:1px solid #BAE6FD; font-size:0.84rem; font-weight:600; color:#0369A1;">
+        <label style="display:flex; align-items:center; gap:4px; cursor:pointer;">
+          <input type="radio" name="localSaveAction" value="overwrite" checked> 上書き保存
+        </label>
+        <label style="display:flex; align-items:center; gap:4px; cursor:pointer;">
+          <input type="radio" name="localSaveAction" value="new"> 新規として別名保存
+        </label>
+      </div>
+    `
+      : ""
+    }
     <label class="modal-label">タイトル（任意）</label>
     <input type="text" class="modal-input" id="saveTitleInput" placeholder="例：相似の応用問題・練習1">
     <label class="modal-label">メモ（任意）</label>
@@ -1896,6 +1920,8 @@ function openSaveDialog(targetMode) {
 
   const titleInput = dialog.querySelector("#saveTitleInput");
   const memoInput = dialog.querySelector("#saveMemoInput");
+  titleInput.value = defaultTitle;
+  memoInput.value = defaultMemo;
   titleInput.focus();
 
   const close = () => overlay.remove();
@@ -1929,14 +1955,32 @@ function openSaveDialog(targetMode) {
       close();
     } else {
       try {
-        const list = getLocalSaves();
-        list.unshift({
-          id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        const currentList = getLocalSaves();
+        const saveAction = dialog.querySelector('input[name="localSaveAction"]:checked')?.value ?? "new";
+
+        if (saveAction === "overwrite" && existingItem) {
+          const idx = currentList.findIndex((item) => item.id === existingItem.id);
+          if (idx !== -1) {
+            currentList[idx].data = snapshot;
+            // 上書きしたデータを一覧の一番上に移動
+            const [updated] = currentList.splice(idx, 1);
+            currentList.unshift(updated);
+            setLocalSaves(currentList);
+            close();
+            alert("上書き保存しました！");
+            return;
+          }
+        }
+
+        const newId = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        currentList.unshift({
+          id: newId,
           data: snapshot
         });
-        setLocalSaves(list);
+        setLocalSaves(currentList);
+        currentLocalSaveId = newId; // ★新規保存後もそのまま続けて上書きできるようにIDを保持
         close();
-        alert("ブラウザに保存しました！");
+        alert("ブラウザに新規保存しました！");
       } catch (err) {
         console.error(err);
         alert("ブラウザの保存容量上限に達したため保存できませんでした。");
@@ -1945,7 +1989,8 @@ function openSaveDialog(targetMode) {
   });
 }
 
-// localStorage 一覧モーダル（読み込み・削除・JSONエクスポート）
+// localStorage 一覧モーダル（読み込み・上書き・削除・JSONエクスポート）
+// localStorage 一覧モーダル（読み込み・上書き・削除・JSONエクスポート）
 function openLocalStorageModal() {
   const overlay = document.createElement("div");
   overlay.className = "modal-overlay";
@@ -1978,29 +2023,57 @@ function openLocalStorageModal() {
         : "";
       const stepCount = meta.builderState?.steps?.length ?? 0;
       const markCount = meta.manualMarks?.length ?? 0;
+      const isCurrent = item.id === currentLocalSaveId;
 
       const card = document.createElement("div");
       card.className = "saved-item-card";
+      if (isCurrent) {
+        card.style.borderColor = "#0284C7";
+        card.style.backgroundColor = "#F0F9FF";
+      }
+
       card.innerHTML = `
         <div class="saved-item-main">
-          <div class="saved-item-title">${meta.title || "無題の問題"}</div>
+          <div class="saved-item-title">${meta.title || "無題の問題"} ${isCurrent ? '<span style="font-size:0.72rem; background:#0284C7; color:#fff; padding:1px 6px; border-radius:999px; margin-left:4px;">編集中</span>' : ""}</div>
           <div class="saved-item-meta">保存日時: ${dateStr} ／ 証明ステップ: ${stepCount}個 ／ 図形メモ: ${markCount}個</div>
           ${meta.memo ? `<div class="saved-item-memo">${meta.memo}</div>` : ""}
         </div>
         <div class="saved-item-actions">
           <button type="button" class="btn-primary load-item-btn">読込</button>
+          <button type="button" class="btn-secondary overwrite-item-btn">上書き</button>
           <button type="button" class="btn-secondary export-item-btn">JSON化</button>
           <button type="button" class="icon-btn danger delete-item-btn">削除</button>
         </div>
       `;
 
-      // 読込
+      // 読込（item.id を渡して編集中IDとして記憶）
       card.querySelector(".load-item-btn").addEventListener("click", () => {
         try {
-          restoreProblemSnapshot(item.data);
+          restoreProblemSnapshot(item.data, item.id);
           overlay.remove();
         } catch (err) {
           alert(`読み込みに失敗しました：${err.message}`);
+        }
+      });
+
+      // 現在の作業内容でこの項目を上書き保存
+      card.querySelector(".overwrite-item-btn").addEventListener("click", () => {
+        if (!currentGeometry) {
+          alert("上書きする問題データがありません。");
+          return;
+        }
+        const titleLabel = meta.title || "無題の問題";
+        if (!confirm(`現在の作業内容で「${titleLabel}」を上書きしますか？`)) return;
+        const snapshot = createProblemSnapshot(titleLabel, meta.memo || "");
+        const current = getLocalSaves();
+        const targetIdx = current.findIndex((x) => x.id === item.id);
+        if (targetIdx !== -1) {
+          current[targetIdx].data = snapshot;
+          const [updated] = current.splice(targetIdx, 1);
+          current.unshift(updated);
+          setLocalSaves(current);
+          currentLocalSaveId = item.id;
+          renderList();
         }
       });
 
@@ -2024,6 +2097,9 @@ function openLocalStorageModal() {
         const current = getLocalSaves();
         current.splice(index, 1);
         setLocalSaves(current);
+        if (currentLocalSaveId === item.id) {
+          currentLocalSaveId = null;
+        }
         renderList();
       });
 
@@ -2056,24 +2132,30 @@ function setupSaveLoadControls() {
   localSaveBtn.className = "btn-secondary";
   localSaveBtn.textContent = "ブラウザ保存";
   localSaveBtn.addEventListener("click", () => openSaveDialog("local"));
+
   const localListBtn = document.createElement("button");
   localListBtn.type = "button";
   localListBtn.className = "btn-secondary";
   localListBtn.textContent = "保存一覧";
   localListBtn.addEventListener("click", openLocalStorageModal);
+
   localGroup.append(localSaveBtn, localListBtn);
+
   // 2. JSONファイル保存・読込グループ
   const jsonGroup = document.createElement("div");
   jsonGroup.className = "control-group json-io-group";
+
   const jsonSaveBtn = document.createElement("button");
   jsonSaveBtn.type = "button";
   jsonSaveBtn.className = "btn-secondary";
   jsonSaveBtn.textContent = "JSON保存";
   jsonSaveBtn.addEventListener("click", () => openSaveDialog("json"));
+
   const fileInput = document.createElement("input");
   fileInput.type = "file";
   fileInput.accept = ".json,application/json";
   fileInput.style.display = "none";
+
   const jsonLoadBtn = document.createElement("button");
   jsonLoadBtn.type = "button";
   jsonLoadBtn.className = "btn-secondary";
@@ -2082,6 +2164,7 @@ function setupSaveLoadControls() {
     fileInput.value = "";
     fileInput.click();
   });
+
   fileInput.addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -2094,6 +2177,7 @@ function setupSaveLoadControls() {
       alert(`JSONの読み込みに失敗しました：\n${err.message}`);
     }
   });
+
   jsonGroup.append(jsonSaveBtn, jsonLoadBtn, fileInput);
   wrapper.append(localGroup, jsonGroup);
   headerControls.appendChild(wrapper);
