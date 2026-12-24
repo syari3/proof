@@ -1498,6 +1498,10 @@ export class ProofBuilderController {
     }
 
     render() {
+        // ★追加：DOM再構築でページ高さが一瞬縮んで上部へ飛ばされるのを防ぐため、現在のスクロール位置を保存
+        const savedScrollX = window.scrollX;
+        const savedScrollY = window.scrollY;
+
         const { geometry, parameter } = this.getState();
         this.container.replaceChildren();
         if (!geometry) {
@@ -2142,5 +2146,8 @@ export class ProofBuilderController {
         previewBody.textContent = this.generateLiveProofText();
         previewBox.appendChild(previewBody);
         this.container.appendChild(previewBox);
+
+        // ★追加：保存しておいたスクロール位置を即座に復元（ブラウザの自動スクロール防止）
+        window.scrollTo(savedScrollX, savedScrollY);
     }
 }

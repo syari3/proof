@@ -498,6 +498,25 @@ export function gradeUserProof(geometry, dynamicValues, userSteps) {
                 }
                 return;
             }
+
+             if (step.rule === "equation") {
+                if (citedSteps.length < 1 || !canDeduceAngleEqualityFromCited(ang1, ang2, citedSteps, points)) {
+                    stepEvaluations.push({
+                        stepNum,
+                        ok: false,
+                        message: `チェックを入れた根拠だけでは ∠${ang1.join("")} = ∠${ang2.join("")} を導けません。`
+                    });
+                    return;
+                }
+                validStepMap.set(stepNum, step);
+                stepEvaluations.push({
+                    stepNum,
+                    ok: true,
+                    message: `OK！ ∠${ang1.join("")} = ∠${ang2.join("")} は正しく導けています。`
+                });
+                return;
+            }
+
             const matchedFacts = results.filter(
                 (r) => r.type === "equal_angle" && isSameAnglePair(r.angles, [ang1, ang2], points)
             );
@@ -609,13 +628,6 @@ export function gradeUserProof(geometry, dynamicValues, userSteps) {
                     }
                 }
             }
-            // (D) 前の式
-            if (step.rule === "equation") {
-                if (citedSteps.length < 1 || !canDeduceAngleEqualityFromCited(ang1, ang2, citedSteps, points)) {
-                    stepEvaluations.push({ stepNum, ok: false, message: `チェックを入れた根拠だけでは ∠${ang1.join("")} = ∠${ang2.join("")} を導けません。` });
-                    return;
-                }
-            }
             validStepMap.set(stepNum, step);
             stepEvaluations.push({ stepNum, ok: true, message: `OK！ ∠${ang1.join("")} = ∠${ang2.join("")} は正しく導けています。` });
         } else if (step.kind === "equal_length") {
@@ -658,6 +670,24 @@ export function gradeUserProof(geometry, dynamicValues, userSteps) {
                 }
                 return;
             }
+            if (step.rule === "equation") {
+                if (citedSteps.length < 1 || !canDeduceSegmentEqualityFromCited(seg1, seg2, citedSteps)) {
+                    stepEvaluations.push({
+                        stepNum,
+                        ok: false,
+                        message: `チェックを入れた根拠だけでは ${seg1.join("")} = ${seg2.join("")} を導けません。`
+                    });
+                    return;
+                }
+                validStepMap.set(stepNum, step);
+                stepEvaluations.push({
+                    stepNum,
+                    ok: true,
+                    message: `OK！ ${seg1.join("")} = ${seg2.join("")} は正しく導けています。`
+                });
+                return;
+            }
+
             const matchedFacts = results.filter(
                 (r) => r.type === "equal_length" && isSameSegmentPair(r.segments, [seg1, seg2])
             );
@@ -692,12 +722,6 @@ export function gradeUserProof(geometry, dynamicValues, userSteps) {
                 );
                 if (!hasValidBaseAngles) {
                     stepEvaluations.push({ stepNum, ok: false, message: `2つの底角が等しいという根拠番号にチェックを入れてください。` });
-                    return;
-                }
-            }
-            if (step.rule === "equation") {
-                if (citedSteps.length < 1 || !canDeduceSegmentEqualityFromCited(seg1, seg2, citedSteps)) {
-                    stepEvaluations.push({ stepNum, ok: false, message: `チェックを入れた根拠だけでは ${seg1.join("")} = ${seg2.join("")} を導けません。` });
                     return;
                 }
             }
@@ -872,10 +896,16 @@ export function gradeUserProof(geometry, dynamicValues, userSteps) {
                 stepEvaluations.push({ stepNum, ok: false, message: `三角形の関係は正しいですが、条件が違います。` });
                 return;
             }
+            
             if (!verifyTriangleConditionFromCited(tri1, tri2, step.conditionName, citedSteps, points)) {
-                stepEvaluations.push({ stepNum, ok: false, message: `「${step.conditionName}」を使うために必要な辺や角の番号にすべてチェックが入っていません。` });
+                stepEvaluations.push({
+                    stepNum,
+                    ok: false,
+                    message: `「${step.conditionName}」を使うために必要な辺や角の番号にすべてチェックが入っていないか、条件が成り立っていません。`
+                });
                 return;
             }
+
             const symbol = step.relationType === "congruent" ? "≡" : "∽";
             validStepMap.set(stepNum, step);
             stepEvaluations.push({ stepNum, ok: true, message: `OK！ △${tri1.join("")} ${symbol} △${tri2.join("")} は正しく導けています。` });
